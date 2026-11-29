@@ -365,6 +365,22 @@ export function findTurnIdByProviderMessage(
   return row?.turn_id
 }
 
+export function findTurnIdByContent(
+  provider: ProviderName,
+  conversationId: string,
+  role: Role,
+  contentHash: string,
+  db: DbLike = getDb()
+): string | undefined {
+  const row = db.prepare(
+    `SELECT turn_id FROM provider_messages
+      WHERE provider = ? AND conversation_id = ? AND role = ? AND content_hash = ?
+        AND turn_id IS NOT NULL
+      ORDER BY rowid ASC LIMIT 1`
+  ).get(provider, conversationId, role, contentHash) as { turn_id: string } | undefined
+  return row?.turn_id
+}
+
 export function findRecentParseFailure(
   provider: ProviderName,
   sinceIso: string,

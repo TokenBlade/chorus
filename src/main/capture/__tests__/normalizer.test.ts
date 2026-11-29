@@ -3,6 +3,7 @@ import { createTestDb, closeTestDb, type TestDb } from '../../db/__tests__/helpe
 import { CaptureNormalizer } from '../normalizer'
 import { deleteProviderMessage, insertCapture, listMessagesForTurn, getCapture } from '../../db/captureRepo'
 import { createConversation, upsertProviderThread } from '../../db/conversationRepo'
+import { createQuery } from '../../db/queryRepo'
 import type { CaptureEvent, RawCapture, WireParseResult } from '../../types/capture'
 
 describe('CaptureNormalizer', () => {
@@ -165,6 +166,142 @@ describe('CaptureNormalizer', () => {
     const queryCount = testDb.db.prepare('SELECT COUNT(*) AS n FROM queries').get() as { n: number }
     expect(queryCount.n).toBe(1)
     expect(listMessagesForTurn(result.turnId!, testDb.db)).toHaveLength(2)
+  })
+
+  it('reparses a Claude capture without phantom turns (user message has no provider id)', () => {
+    const capture = insertCapture(
+      {
+        provider: 'claude',
+        url: 'https://claude.ai/api/organizations/o/chat_conversations/c/completion',
+        httpStatus: 200,
+        status: 'raw',
+      },
+      testDb.db
+    )
+    const parsed: WireParseResult = {
+      parserVersion: 'claude@1',
+      conversationId: 'claude-reparse',
+      messages: [
+        {
+          provider: 'claude',
+          role: 'user',
+          contentMarkdown: 'Claude question',
+          captureSource: 'wire_sse',
+        },
+        {
+          provider: 'claude',
+          role: 'assistant',
+          providerMessageId: 'claude-a1',
+          contentMarkdown: 'Claude answer',
+          captureSource: 'wire_sse',
+        },
+      ],
+    }
+
+    const first = normalizer.normalizeParsed(capture, parsed)
+    const second = normalizer.normalizeParsed(capture, parsed)
+
+    expect(second.turnId).toBe(first.turnId)
+    const queryCount = testDb.db.prepare('SELECT COUNT(*) AS n FROM queries').get() as { n: number }
+    expect(queryCount.n).toBe(1)
+    expect(listMessagesForTurn(first.turnId!, testDb.db)).toHaveLength(2)
+  })
+
+  it('creates a new turn for a fresh Claude capture repeating the same prompt', () => {
+    const makeParsed = (assistantId: string): WireParseResult => ({
+      parserVersion: 'claude@1',
+      conversationId: 'claude-repeat',
+      messages: [
+        {
+          provider: 'claude',
+          role: 'user',
+          contentMarkdown: 'continue',
+          captureSource: 'wire_sse',
+        },
+        {
+          provider: 'claude',
+          role: 'assistant',
+          providerMessageId: assistantId,
+          contentMarkdown: `answer ${assistantId}`,
+          captureSource: 'wire_sse',
+        },
+      ],
+    })
+
+    const firstCapture = insertCapture(
+      {
+        provider: 'claude',
+        url: 'https://claude.ai/api/organizations/o/chat_conversations/c/completion',
+        httpStatus: 200,
+        status: 'raw',
+      },
+      testDb.db
+    )
+    const first = normalizer.normalizeParsed(firstCapture, makeParsed('a1'))
+
+    const secondCapture = insertCapture(
+      {
+        provider: 'claude',
+        url: 'https://claude.ai/api/organizations/o/chat_conversations/c/completion',
+        httpStatus: 200,
+        status: 'raw',
+      },
+      testDb.db
+    )
+    const second = normalizer.normalizeParsed(secondCapture, makeParsed('a2'))
+
+    expect(second.turnId).toBeTruthy()
+    expect(second.turnId).not.toBe(first.turnId)
+    const queryCount = testDb.db.prepare('SELECT COUNT(*) AS n FROM queries').get() as { n: number }
+    expect(queryCount.n).toBe(2)
+    expect(listMessagesForTurn(first.turnId!, testDb.db)).toHaveLength(2)
+    expect(listMessagesForTurn(second.turnId!, testDb.db)).toHaveLength(2)
+  })
+
+  it('files a wire capture into the active conversation before its thread row exists', () => {
+    const active = createConversation('Active race', 'chorus', testDb.db)
+    const turn = createQuery('A race prompt', active.id, testDb.db).id
+    activeConversationId = active.id
+
+    const capture = insertCapture(
+      {
+        provider: 'chatgpt',
+        url: 'https://chatgpt.com/backend-api/conversation',
+        httpStatus: 200,
+        status: 'raw',
+      },
+      testDb.db
+    )
+    const result = normalizer.normalizeParsed(capture, {
+      parserVersion: 'chatgpt@1',
+      conversationId: 'race-conv',
+      threadUrl: 'https://chatgpt.com/c/race-conv',
+      messages: [
+        {
+          provider: 'chatgpt',
+          role: 'user',
+          providerMessageId: 'race-u',
+          contentMarkdown: 'A race prompt',
+          captureSource: 'wire_sse',
+        },
+        {
+          provider: 'chatgpt',
+          role: 'assistant',
+          providerMessageId: 'race-a',
+          contentMarkdown: 'Race answer',
+          captureSource: 'wire_sse',
+        },
+      ],
+    })
+
+    expect(result.conversationId).toBe(active.id)
+    expect(result.turnId).toBe(turn)
+    const conversationCount = testDb.db.prepare('SELECT COUNT(*) AS n FROM conversations').get() as {
+      n: number
+    }
+    expect(conversationCount.n).toBe(1)
+    const queryCount = testDb.db.prepare('SELECT COUNT(*) AS n FROM queries').get() as { n: number }
+    expect(queryCount.n).toBe(1)
   })
 
   it('resyncs legacy results when a reparse upgrades content, and delete clears both copies', () => {

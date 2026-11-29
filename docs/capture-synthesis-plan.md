@@ -761,7 +761,7 @@ M5 无新代码；若 M5 发现缺陷，回到对应里程碑修复并重跑该�
 | --- | --- | --- | --- | --- | --- |
 | M0 | 基线清零 | DONE（并入 M1 提交） | R0（计划）APPROVE（2 轮） | 4 命令全绿 | 并入 M1 |
 | M1 | Phase 1 底座/热键/Board | DONE | R1 APPROVE（2 轮） | typecheck/test/build 全绿（98 用例） | 待填 |
-| M2 | Phase 2 Recorder/2 adapters | TODO | R2（≤3 轮） | 4 命令 + 集成 | — |
+| M2 | Phase 2 Recorder/2 adapters | DONE | R2 APPROVE（3 轮） | typecheck/test/build 全绿（133 用例，含 Playwright 集成） | 待填 |
 | M3 | Phase 3 综述 MVP | TODO | R3（≤3 轮） | 4 命令 + fake executor | — |
 | M4 | Phase 4 补齐（尽力） | TODO | R4（可选） | 4 命令 | — |
 | M5 | 最终验收/DoD | TODO | 最终评审（≤3 轮） | 4 命令 + 手工清单 | — |
@@ -775,7 +775,8 @@ M5 无新代码；若 M5 发现缺陷，回到对应里程碑修复并重跑该�
 | 2026-11-29 | 计划 v1 | 已完成 | 文档审阅 | R0 第 1 轮：BLOCK（2 BLOCKER / 7 MAJOR / 11 MINOR） | — |
 | 2026-11-29 | 计划 v2 | 已按 R0 修订：长 SSE body 超时 600s、DbLike 去 transaction、normalizer 前移 M1、active conversation IPC、message_key 加 role/turn、Board 旧结果回退、web 合成白名单、eventsource、attach 幂等、非 2xx 处理等 | R0 第 2 轮 APPROVE | — |
 | 2026-11-29 | M0 | 基线清零：实际 11 个 tsc 错误（node 9 + web 2），全部修复；加 typecheck、node-sqlite 声明、reviews 目录 | typecheck 0 错；47 测试；build 通过 | R0 覆盖 | 并入 M1 |
-| 2026-11-29 | M1 | 采集底座：schema/迁移、captureRepo/synthesisRepo、normalizer、CaptureStore、settings、热键/手动捕获、IPC、CaptureBoard；R1 后修复删除同步/溢出/active/parser_version 等，98 测试 | typecheck + test + build 全绿 | R1 第 1 轮 BLOCK → 第 2 轮 APPROVE | 待填 |
+| 2026-11-29 | M1 | 采集底座：schema/迁移、captureRepo/synthesisRepo、normalizer、CaptureStore、settings、热键/手动捕获、IPC、CaptureBoard；R1 后修复删除同步/溢出/active/parser_version 等，98 测试 | typecheck + test + build 全绿 | R1 第 1 轮 BLOCK → 第 2 轮 APPROVE | 109199c |
+| 2026-11-29 | M2 | Recorder + ChatGPT/Claude SSE adapter + 归一化 + Playwright 集成；R2 修复 completed upsert、历史 GET 误匹配、Claude reparse 幻影 turn、背压 active 泄漏、prompt 竞态绑错 thread；133 测试 | typecheck + test + build 全绿 | R2 第 1/2 轮 BLOCK → 第 3 轮 APPROVE | 待填 |
 
 ## 7. 跨 Session 交接清单
 

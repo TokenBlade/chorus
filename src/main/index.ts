@@ -5,7 +5,7 @@ import { closeAll, isInitialized, initializeProvider } from './services/browserS
 import { adapterFactories, runAllProvidersStreaming, runSingleProviderStreaming, regenerateProviderStreaming } from './services/orchestrator'
 import { initCaptureService, disposeCaptureService, getCaptureService } from './services/captureService'
 import { createQuery, listQueriesByConversation } from './db/queryRepo'
-import { createFullProviderResult, listResultsByQuery, updateProviderResult, deleteResultsByQueryAndProvider } from './db/resultRepo'
+import { createFullProviderResult, findProviderResultByQueryProvider, listResultsByQuery, updateProviderResult, deleteResultsByQueryAndProvider } from './db/resultRepo'
 import { saveRating, getRatingForResult } from './db/ratingRepo'
 import {
   createConversation,
@@ -46,36 +46,69 @@ function createStreamHandler(queryId: string, conversationId: string): (event: S
     if (event.type === 'completed') {
       queryProviders.delete(event.provider)
       getCaptureService().markProviderInactive(event.provider)
-      const saved = createFullProviderResult({
-        queryId,
-        provider: event.provider,
-        status: 'completed',
-        startedAt: event.startedAt,
-        finishedAt: event.finishedAt,
-        latencyMs: event.latencyMs,
-        contentText: event.text,
-        conversationUrl: event.conversationUrl,
-        errorMessage: undefined,
-      })
-      sendStreamEvent({ ...event, resultId: saved.id })
+      // A wire capture may already have created the result row for this
+      // query+provider. Upsert instead of inserting a duplicate tab/result.
+      // Never replace wire-captured content with an empty DOM extraction.
+      const existing = findProviderResultByQueryProvider(queryId, event.provider)
+      let resultId: string
+      if (existing) {
+        updateProviderResult(existing.id, {
+          status: 'completed',
+          startedAt: event.startedAt,
+          finishedAt: event.finishedAt,
+          latencyMs: event.latencyMs,
+          contentText: event.text.trim() ? event.text : existing.contentText,
+          conversationUrl: event.conversationUrl,
+          errorMessage: undefined,
+        })
+        resultId = existing.id
+      } else {
+        resultId = createFullProviderResult({
+          queryId,
+          provider: event.provider,
+          status: 'completed',
+          startedAt: event.startedAt,
+          finishedAt: event.finishedAt,
+          latencyMs: event.latencyMs,
+          contentText: event.text,
+          conversationUrl: event.conversationUrl,
+          errorMessage: undefined,
+        }).id
+      }
+      sendStreamEvent({ ...event, resultId })
       if (event.conversationUrl) {
         upsertProviderThread(conversationId, event.provider, event.conversationUrl)
       }
     } else if (event.type === 'error') {
       queryProviders.delete(event.provider)
       getCaptureService().markProviderInactive(event.provider)
-      createFullProviderResult({
-        queryId,
-        provider: event.provider,
-        status: event.status,
-        startedAt: event.startedAt,
-        finishedAt: event.finishedAt,
-        latencyMs: 0,
-        contentText: undefined,
-        conversationUrl: undefined,
-        errorMessage: event.error,
-      })
-      sendStreamEvent(event)
+      // Do not clobber a wire-captured answer with a late DOM/streaming error.
+      const existing = findProviderResultByQueryProvider(queryId, event.provider)
+      if (existing?.contentText) {
+        sendStreamEvent(event)
+      } else {
+        if (existing) {
+          updateProviderResult(existing.id, {
+            status: event.status,
+            startedAt: event.startedAt,
+            finishedAt: event.finishedAt,
+            errorMessage: event.error,
+          })
+        } else {
+          createFullProviderResult({
+            queryId,
+            provider: event.provider,
+            status: event.status,
+            startedAt: event.startedAt,
+            finishedAt: event.finishedAt,
+            latencyMs: 0,
+            contentText: undefined,
+            conversationUrl: undefined,
+            errorMessage: event.error,
+          })
+        }
+        sendStreamEvent(event)
+      }
     } else if (event.type === 'turn-complete') {
       // Fatal orchestrator paths may emit only turn-complete; clear anything
       // that never produced a per-provider completed/error event.
@@ -464,8 +497,16 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('capture-reparse', async (_event, _captureId: string) => {
-    return { success: false, error: 'NO_PARSER' }
+  ipcMain.handle('capture-reparse', async (_event, captureId: string) => {
+    try {
+      if (!captureId) return { success: false, error: 'CAPTURE_NOT_FOUND' }
+      const result = getCaptureService().reparseCapture(captureId)
+      return { success: true, data: result }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.warn('[IPC] capture-reparse failed:', message)
+      return { success: false, error: message }
+    }
   })
 
   ipcMain.handle('capture-open-thread', async (_event, provider: string, url?: string) => {

@@ -20,6 +20,8 @@ export function providerForUrl(rawUrl: string): ProviderName | null {
   for (const entry of HOST_PROVIDERS) {
     if (entry.hosts.includes(host)) return entry.provider
   }
+  if (host.endsWith('.chatgpt.com')) return 'chatgpt'
+  if (host.endsWith('.claude.ai')) return 'claude'
   return null
 }
 
@@ -30,12 +32,12 @@ export function providerForUrl(rawUrl: string): ProviderName | null {
 export class ProviderWireRegistry {
   constructor(private readonly adapters: ProviderWireAdapter[] = []) {}
 
-  matchResponse(url: URL, contentType?: string): WireMatch | null {
+  matchResponse(url: URL, contentType?: string, method?: string): WireMatch | null {
     let best: WireMatch | null = null
     for (const adapter of this.adapters) {
       let score = 0
       try {
-        score = adapter.match(url, contentType)
+        score = adapter.match(url, contentType, method)
       } catch (err) {
         console.warn(`[CaptureRegistry] ${adapter.provider} match() failed:`, err)
         continue
@@ -71,5 +73,9 @@ export class ProviderWireRegistry {
 
   list(): ProviderWireAdapter[] {
     return [...this.adapters]
+  }
+
+  findByProvider(provider: ProviderName): ProviderWireAdapter | null {
+    return this.adapters.find((adapter) => adapter.provider === provider) ?? null
   }
 }

@@ -1,0 +1,8 @@
+{
+  "conversationId": "conv-claude-1",
+  "threadUrl": "https://claude.ai/chat/conv-claude-1",
+  "messages": [
+    { "role": "user", "contentMarkdown": "Say hi" },
+    { "role": "assistant", "providerMessageId": "msg_01", "contentMarkdown": "Hello, world" }
+  ]
+}

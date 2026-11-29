@@ -248,6 +248,8 @@ function App() {
   useEffect(() => {
     function handleCaptureEvent(_event: CaptureEvent) {
       setCaptureRefreshKey((key) => key + 1)
+      // A direct-chat capture may create an Inbox conversation; refresh sidebar.
+      setHistoryRefreshKey((key) => key + 1)
     }
     window.electronAPI.onCaptureEvent(handleCaptureEvent)
     return () => { window.electronAPI.removeCaptureEventListeners() }

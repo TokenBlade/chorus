@@ -1,0 +1,4 @@
+data: {"type":"error","error":"rate limit","conversation_id":"conv-err"}
+
+data: [DONE]
+

@@ -1,0 +1,8 @@
+{
+  "conversationId": "conv-123",
+  "threadUrl": "https://chatgpt.com/c/conv-123",
+  "messages": [
+    { "role": "user", "providerMessageId": "user-1", "contentMarkdown": "What is 2+2?" },
+    { "role": "assistant", "providerMessageId": "asst-1", "contentMarkdown": "2 + 2 equals 4." }
+  ]
+}

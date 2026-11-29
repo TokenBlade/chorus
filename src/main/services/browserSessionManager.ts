@@ -16,6 +16,38 @@ const PROVIDER_URLS: Record<ProviderName, string> = Object.fromEntries(
 // Cookies/localStorage are domain-scoped, so login sessions don't interfere.
 let sharedContext: BrowserContext | null = null
 
+type ContextListener = (context: BrowserContext) => void
+const contextListeners: ContextListener[] = []
+
+/**
+ * Register a lifecycle listener for the shared browser context. If a context
+ * already exists it is invoked immediately. Called again after a crash rebuild.
+ */
+export function onContextCreated(listener: ContextListener): () => void {
+  contextListeners.push(listener)
+  if (sharedContext) {
+    try {
+      listener(sharedContext)
+    } catch (err) {
+      console.warn('[BrowserSession] Context listener failed:', err)
+    }
+  }
+  return () => {
+    const index = contextListeners.indexOf(listener)
+    if (index >= 0) contextListeners.splice(index, 1)
+  }
+}
+
+function notifyContextCreated(context: BrowserContext): void {
+  for (const listener of contextListeners) {
+    try {
+      listener(context)
+    } catch (err) {
+      console.warn('[BrowserSession] Context listener failed:', err)
+    }
+  }
+}
+
 // Serialization lock: when a launch is in progress, concurrent callers await this
 // promise instead of trying to launch a second browser (which would fail with
 // "Failed to create a ProcessSingleton for your profile directory").
@@ -114,6 +146,7 @@ async function ensureContext(): Promise<BrowserContext> {
     sharedContext = ctx
 
     console.log('[BrowserSession] Shared browser launched')
+    notifyContextCreated(ctx)
     return ctx
   })()
 
@@ -186,6 +219,17 @@ export function isInitialized(provider: ProviderName): boolean {
 /** Shared Playwright context, or null before the browser has been launched. */
 export function getSharedContext(): BrowserContext | null {
   return sharedContext
+}
+
+/**
+ * Create a page outside the per-provider tab map (used by web synthesis so the
+ * user's reading tab is never navigated).
+ */
+export async function createDedicatedPage(provider: ProviderName): Promise<Page> {
+  const context = await ensureContext()
+  const page = await context.newPage()
+  await page.goto(PROVIDER_URLS[provider], { waitUntil: 'domcontentloaded', timeout: 30000 })
+  return page
 }
 
 /** All open pages in the shared context (used by manual capture). */

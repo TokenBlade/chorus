@@ -61,6 +61,7 @@ export class CaptureStore {
 
   private queue: IncomingCapture[] = []
   private draining = false
+  private closed = false
   private waiters: Array<() => void> = []
 
   constructor(options: CaptureStoreOptions) {
@@ -95,6 +96,14 @@ export class CaptureStore {
 
   async flush(): Promise<void> {
     await this.idle()
+  }
+
+  /** Stop accepting work at shutdown so late body reads cannot write after closeDb. */
+  close(): void {
+    this.closed = true
+    this.queue = []
+    const waiters = this.waiters.splice(0)
+    for (const resolve of waiters) resolve()
   }
 
   /** Apply settings changes to a live store without dropping queued captures. */
@@ -141,7 +150,7 @@ export class CaptureStore {
     if (this.draining) return
     this.draining = true
     try {
-      while (this.queue.length > 0) {
+      while (this.queue.length > 0 && !this.closed) {
         const input = this.queue.shift()!
         try {
           await this.process(input)
@@ -159,6 +168,7 @@ export class CaptureStore {
   }
 
   private async process(input: IncomingCapture): Promise<void> {
+    if (this.closed) return
     const capturedAt = input.capturedAt ?? this.now().toISOString()
     let body: string | undefined
     let bodyError: string | undefined
@@ -171,6 +181,8 @@ export class CaptureStore {
         console.warn(`[CaptureStore] Body read failed for ${input.provider}: ${bodyError}`)
       }
     }
+
+    if (this.closed) return
 
     if (body === undefined) {
       const capture = insertCapture(
@@ -227,7 +239,13 @@ export class CaptureStore {
 
 function truncate(value: string | undefined, maxBytes: number): string | undefined {
   if (!value) return undefined
-  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value
-  return value.slice(0, maxBytes)
+  const bytes = Buffer.byteLength(value, 'utf8')
+  if (bytes <= maxBytes) return value
+  // Byte-aware cut; strip a trailing replacement char if a multi-byte sequence
+  // or surrogate pair was split at the boundary.
+  return Buffer.from(value, 'utf8')
+    .subarray(0, maxBytes)
+    .toString('utf8')
+    .replace(/\uFFFD$/, '')
 }
 

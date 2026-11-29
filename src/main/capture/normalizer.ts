@@ -13,6 +13,7 @@ import {
   getProviderMessage,
   findRecentParseFailure,
   findTurnIdByCapture,
+  findTurnIdByContent,
   findTurnIdByProviderMessage,
   insertProviderMessage,
   updateCaptureStatus,
@@ -255,13 +256,43 @@ export class CaptureNormalizer {
       parsed.messages.find((message) => message.threadId)?.threadId ??
       undefined
 
-    const conversation = this.resolveConversation({
+    let conversation: { conversationId: string; created: boolean } | undefined
+    const userPrompt = parsed.messages.find(
+      (message) => message.role === 'user' && message.contentMarkdown.trim()
+    )?.contentMarkdown
+    const activeId = this.getActiveConversationId()
+
+    // Race-safe mapping: the wire capture can land before the send flow has
+    // written conversation_provider_threads. If the active conversation's latest
+    // query is exactly this prompt and still lacks an answer, file it there.
+    if (activeId && userPrompt && !getProviderThread(activeId, capture.provider, this.db)) {
+      const latest = getLatestQuery(activeId, this.db)
+      if (
+        latest &&
+        latest.prompt.trim() === userPrompt.trim() &&
+        !this.hasAssistant(latest.id, capture.provider)
+      ) {
+        // Do NOT bind thread_url here: this is a prompt-collision heuristic and
+        // a wrong binding would make the send flow navigate the wrong thread.
+        // The send flow writes the authoritative thread URL on completion. If it
+        // never completes (DOM error), later captures of this thread may land in
+        // an Inbox instead; that split is the accepted cost of not guessing.
+        conversation = { conversationId: activeId, created: false }
+      }
+    }
+
+    conversation ??= this.resolveConversation({
       provider: capture.provider,
       threadUrl,
       providerConversationId,
     })
 
-    let currentTurnId = findTurnIdByCapture(capture.id, this.db)
+    // A capture that already has messages is being reparsed. Only then may we
+    // anchor id-less messages by content; doing so for fresh captures would merge
+    // a repeated identical prompt (e.g. "continue") into the previous turn.
+    const priorCaptureTurnId = findTurnIdByCapture(capture.id, this.db)
+    const isReparse = priorCaptureTurnId !== undefined
+    let currentTurnId = priorCaptureTurnId
     const messageIds: string[] = []
     let inserted = 0
     let skipped = 0
@@ -272,7 +303,15 @@ export class CaptureNormalizer {
         // duplicate query. Provider message ids are the stable anchor.
         const existingTurnId = message.providerMessageId
           ? findTurnIdByProviderMessage(capture.provider, message.providerMessageId, this.db)
-          : undefined
+          : isReparse
+            ? findTurnIdByContent(
+                capture.provider,
+                conversation.conversationId,
+                message.role,
+                hashContent(message.contentMarkdown),
+                this.db
+              )
+            : undefined
 
         if (existingTurnId) {
           currentTurnId = existingTurnId

@@ -11,7 +11,7 @@ export interface ProviderWireAdapter {
   /** Parser version recorded on captures, e.g. "chatgpt@1". */
   parserVersion: string
   /** 0 = no match, 1 = definite match. Used to rank candidate endpoints. */
-  match(url: URL, contentType?: string): number
+  match(url: URL, contentType?: string, method?: string): number
   matchWebSocket?(url: URL): number
   parse(raw: RawCapture): WireParseResult
 }

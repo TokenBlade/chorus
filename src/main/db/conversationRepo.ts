@@ -127,7 +127,7 @@ export function upsertProviderThread(
   if (existing) {
     db.prepare(
       `UPDATE conversation_provider_threads
-         SET thread_url = ?,
+         SET thread_url = COALESCE(NULLIF(?, ''), thread_url),
              provider_conversation_id = COALESCE(?, provider_conversation_id),
              last_seen_at = ?
        WHERE id = ?`

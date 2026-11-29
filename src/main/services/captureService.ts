@@ -9,12 +9,15 @@ import {
 import type { DbLike } from '../db/sql'
 import { CaptureNormalizer } from '../capture/normalizer'
 import { CaptureStore } from '../capture/store'
+import { CaptureRecorder } from '../capture/recorder'
+import { createDefaultWireRegistry } from '../capture/adapters'
+import type { ProviderWireRegistry } from '../capture/registry'
 import type { CaptureEvent, CaptureTurnView, RawCapture } from '../types/capture'
 import type { AppSettings } from '../types/settings'
 import { loadSettings, saveSettings, type SettingsPatch } from '../settings/store'
 import type { ProviderName } from '../types/provider'
 import { ALL_PROVIDERS } from '../types/provider'
-import { acquireProviderLock, ensurePage, getOpenPages } from './browserSessionManager'
+import { acquireProviderLock, ensurePage, getOpenPages, onContextCreated } from './browserSessionManager'
 import {
   captureTextFromVisiblePage,
   captureTextToTurn,
@@ -38,6 +41,12 @@ export type ManualCaptureInput = {
   text?: string
 }
 
+export type ReparseResult = {
+  status: string
+  inserted: number
+  messageIds: string[]
+}
+
 export type CaptureService = {
   settings: AppSettings
   store: CaptureStore
@@ -52,9 +61,11 @@ export type CaptureService = {
   deleteMessage(messageId: string): boolean
   openThread(provider: string, url?: string): Promise<void>
   getCaptureById(captureId: string): RawCapture | undefined
+  reparseCapture(captureId: string): ReparseResult
+  getRegistry(): ProviderWireRegistry
   setActiveProviders(providers: ProviderName[]): void
-  markProviderActive(provider: ProviderName): void
-  markProviderInactive(provider: ProviderName): void
+  markProviderActive(provider: ProviderName, source?: 'dom' | 'wire'): void
+  markProviderInactive(provider: ProviderName, source?: 'dom' | 'wire'): void
   dispose(): Promise<void>
 }
 
@@ -83,7 +94,10 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
   const settings = loadSettings(settingsPath).settings
 
   let activeConversationId: string | null = null
-  const activeSince = new Map<ProviderName, number>()
+  const activeSince = new Map<ProviderName, { startedAt: number; sources: Set<string> }>()
+  const registry = createDefaultWireRegistry()
+  let recorder: CaptureRecorder | null = null
+  let detachContextListener: (() => void) | null = null
 
   const store = new CaptureStore({
     baseDir: capturesDir,
@@ -223,8 +237,8 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
         | undefined
       const turnStartedAt = query ? new Date(query.created_at).getTime() : 0
       const active = new Set<ProviderName>()
-      for (const [provider, startedAt] of activeSince) {
-        if (startedAt >= turnStartedAt - 1000) active.add(provider)
+      for (const [provider, state] of activeSince) {
+        if (state.sources.size > 0 && state.startedAt >= turnStartedAt - 1000) active.add(provider)
       }
       return getTurnCaptureView(turnId, active, db)
     },
@@ -251,26 +265,69 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
       return getCapture(captureId, db)
     },
 
+    reparseCapture(captureId: string): ReparseResult {
+      // Reparse is intentionally unaware of user deletions: once a message row
+      // is deleted, the capture looks fresh and can be reinserted. Raw-first
+      // replay must not be used as an undo/restore mechanism.
+      const capture = getCapture(captureId, db)
+      if (!capture) throw new Error('CAPTURE_NOT_FOUND')
+      const adapter = registry.findByProvider(capture.provider)
+      if (!adapter) throw new Error('NO_PARSER')
+      const body = store.readBody(capture)
+      if (body === undefined) throw new Error('NO_BODY')
+      const parsed = adapter.parse({ ...capture, responseBody: body })
+      const result = normalizer.reparse(capture, parsed)
+      const status =
+        capture.httpStatus !== undefined && capture.httpStatus >= 400
+          ? 'ignored'
+          : parsed.status ?? 'parsed'
+      return {
+        status,
+        inserted: result.inserted,
+        messageIds: result.messageIds,
+      }
+    },
+
+    getRegistry(): ProviderWireRegistry {
+      return registry
+    },
+
     setActiveProviders(providers: ProviderName[]): void {
       activeSince.clear()
       const now = Date.now()
-      for (const provider of providers) activeSince.set(provider, now)
+      for (const provider of providers) {
+        activeSince.set(provider, { startedAt: now, sources: new Set(['dom']) })
+      }
     },
 
-    markProviderActive(provider: ProviderName): void {
-      activeSince.set(provider, Date.now())
+    markProviderActive(provider: ProviderName, source: 'dom' | 'wire' = 'dom'): void {
+      const existing = activeSince.get(provider)
+      if (existing) {
+        existing.sources.add(source)
+        existing.startedAt = Math.min(existing.startedAt, Date.now())
+      } else {
+        activeSince.set(provider, { startedAt: Date.now(), sources: new Set([source]) })
+      }
     },
 
-    markProviderInactive(provider: ProviderName): void {
-      activeSince.delete(provider)
+    markProviderInactive(provider: ProviderName, source: 'dom' | 'wire' = 'dom'): void {
+      const existing = activeSince.get(provider)
+      if (!existing) return
+      existing.sources.delete(source)
+      if (existing.sources.size === 0) activeSince.delete(provider)
     },
 
     async dispose(): Promise<void> {
+      detachContextListener?.()
+      detachContextListener = null
+      recorder?.detach()
+      recorder = null
       unregisterCaptureHotkey()
       await Promise.race([
         store.flush(),
         new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
       ])
+      store.close()
       service = null
     },
   }
@@ -282,6 +339,23 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
   } catch (err) {
     console.warn('[CaptureService] Raw retention cleanup failed:', err)
   }
+
+  recorder = new CaptureRecorder({
+    registry,
+    store,
+    normalizer,
+    db,
+    emit: deps.emit,
+    captureMode: () => captureService.settings.captureMode,
+    onCaptureStart: (provider) => captureService.markProviderActive(provider, 'wire'),
+    onCaptureEnd: (provider) => captureService.markProviderInactive(provider, 'wire'),
+  })
+  // Compose store overflow observability with recorder active-state cleanup.
+  store.onOverflow = (dropped) => {
+    deps.emit({ type: 'error', provider: dropped.provider, error: 'QUEUE_OVERFLOW' })
+    recorder?.handleDropped(dropped.provider)
+  }
+  detachContextListener = onContextCreated((context) => recorder?.attach(context))
 
   registerCaptureHotkey(settings.hotkey, runHotkeyCapture)
   // The capture hotkey path needs the visible page even before a BrowserWindow
