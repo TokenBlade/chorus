@@ -48,4 +48,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Open URL in default browser
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
+
+  // Capture board
+  captureListTurn: (turnId: string) => ipcRenderer.invoke('capture-list-turn', turnId),
+  captureManual: (input: { turnId?: string; provider?: string; text?: string }) =>
+    ipcRenderer.invoke('capture-manual', input),
+  capturePaste: (input: { turnId: string; provider: string }) =>
+    ipcRenderer.invoke('capture-paste', input),
+  captureDelete: (messageId: string) => ipcRenderer.invoke('capture-delete', messageId),
+  captureReparse: (captureId: string) => ipcRenderer.invoke('capture-reparse', captureId),
+  captureOpenThread: (provider: string, url?: string) =>
+    ipcRenderer.invoke('capture-open-thread', provider, url),
+  setActiveConversation: (conversationId: string | null) =>
+    ipcRenderer.invoke('set-active-conversation', conversationId),
+  onCaptureEvent: (callback: (data: unknown) => void) => {
+    ipcRenderer.on('capture-event', (_event, data) => callback(data))
+  },
+  removeCaptureEventListeners: () => {
+    ipcRenderer.removeAllListeners('capture-event')
+  },
+
+  // Settings
+  settingsGet: () => ipcRenderer.invoke('settings-get'),
+  settingsSet: (patch: unknown) => ipcRenderer.invoke('settings-set', patch),
 })

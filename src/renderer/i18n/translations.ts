@@ -56,6 +56,30 @@ const translations = {
     'theme.sandstone': 'Sandstone',
     'theme.obsidian': 'Obsidian',
 
+    // Capture board
+    'capture.title': 'Capture Board',
+    'capture.openThread': 'Open thread',
+    'capture.paste': 'Paste',
+    'capture.delete': 'Delete',
+    'capture.chars': 'chars',
+    'capture.rawWaiting': 'Raw saved — waiting for parser update',
+    'capture.emptyHint': 'Chat in Chromium, copy an answer and press Cmd+Shift+9, or click Paste.',
+    'capture.source.manual': 'Manual',
+    'capture.source.dom': 'Auto (DOM)',
+    'capture.source.wire': 'Auto (wire)',
+    'capture.status.waiting': 'Waiting',
+    'capture.status.capturing': 'Capturing…',
+    'capture.status.captured': 'Captured',
+    'capture.status.manual': 'Manual',
+    'capture.status.parse_failed': 'Parse failed',
+    'capture.status.missing': 'Missing',
+    'view.board': 'Capture',
+    'view.answers': 'Answers',
+
+    // Synthesis (Phase 3)
+    'synthesis.button': 'Synthesize',
+    'synthesis.open': 'Open synthesis panel',
+
     // Provider labels (only Chinese models need Chinese names)
     'provider.chatgpt': 'ChatGPT',
     'provider.claude': 'Claude',
@@ -110,6 +134,30 @@ const translations = {
     'theme.snowlight': '雪光',
     'theme.sandstone': '砂岩',
     'theme.obsidian': '黑曜石',
+
+    // Capture board
+    'capture.title': '采集面板',
+    'capture.openThread': '打开线程',
+    'capture.paste': '粘贴',
+    'capture.delete': '删除',
+    'capture.chars': '字符',
+    'capture.rawWaiting': '原始数据已保存，等待解析器更新',
+    'capture.emptyHint': '在 Chromium 中聊天，复制回答后按 Cmd+Shift+9，或点击“粘贴”。',
+    'capture.source.manual': '手动',
+    'capture.source.dom': '自动 (DOM)',
+    'capture.source.wire': '自动 (网络)',
+    'capture.status.waiting': '等待中',
+    'capture.status.capturing': '采集中…',
+    'capture.status.captured': '已捕获',
+    'capture.status.manual': '手动捕获',
+    'capture.status.parse_failed': '解析失败',
+    'capture.status.missing': '缺失',
+    'view.board': '采集',
+    'view.answers': '回答',
+
+    // Synthesis (Phase 3)
+    'synthesis.button': '生成综述',
+    'synthesis.open': '打开综述面板',
 
     // Chinese models get Chinese names; others keep English
     'provider.chatgpt': 'ChatGPT',

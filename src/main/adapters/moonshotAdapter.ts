@@ -180,13 +180,13 @@ async function extractResponseByPosition(page: Page): Promise<string> {
       const links = block.querySelectorAll('a[href]')
       if (links.length > 3) continue
 
-      const text = (block.innerText || '').trim()
+      const text = ((block as HTMLElement).innerText || '').trim()
       if (text.length < 10) continue
 
       // Check this is a "leaf" — doesn't contain another large block
       let isLeaf = true
       for (const child of block.querySelectorAll('div, article, section')) {
-        if ((child.innerText || '').trim().length > text.length * 0.8) {
+        if (((child as HTMLElement).innerText || '').trim().length > text.length * 0.8) {
           isLeaf = false
           break
         }

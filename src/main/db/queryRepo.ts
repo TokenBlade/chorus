@@ -1,9 +1,9 @@
 import crypto from 'crypto'
 import { getDb } from './db'
+import type { DbLike } from './sql'
 import type { QueryRecord } from '../types/query'
 
-export function createQuery(prompt: string, conversationId?: string): QueryRecord {
-  const db = getDb()
+export function createQuery(prompt: string, conversationId?: string, db: DbLike = getDb()): QueryRecord {
   const id = crypto.randomUUID()
   const createdAt = new Date().toISOString()
 
@@ -14,8 +14,7 @@ export function createQuery(prompt: string, conversationId?: string): QueryRecor
   return { id, prompt, createdAt, conversationId }
 }
 
-export function getQuery(id: string): QueryRecord | undefined {
-  const db = getDb()
+export function getQuery(id: string, db: DbLike = getDb()): QueryRecord | undefined {
   const row = db.prepare('SELECT * FROM queries WHERE id = ?').get(id) as
     | { id: string; prompt: string; created_at: string; conversation_id: string | null }
     | undefined
@@ -29,8 +28,7 @@ export function getQuery(id: string): QueryRecord | undefined {
   }
 }
 
-export function listQueries(): QueryRecord[] {
-  const db = getDb()
+export function listQueries(db: DbLike = getDb()): QueryRecord[] {
   const rows = db.prepare('SELECT * FROM queries ORDER BY created_at DESC').all() as {
     id: string
     prompt: string
@@ -46,8 +44,7 @@ export function listQueries(): QueryRecord[] {
   }))
 }
 
-export function listQueriesByConversation(conversationId: string): QueryRecord[] {
-  const db = getDb()
+export function listQueriesByConversation(conversationId: string, db: DbLike = getDb()): QueryRecord[] {
   const rows = db.prepare(
     'SELECT * FROM queries WHERE conversation_id = ? ORDER BY created_at ASC'
   ).all(conversationId) as {

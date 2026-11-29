@@ -3,6 +3,7 @@ import path from 'path'
 import { getDb, closeDb } from './db/db'
 import { closeAll, isInitialized, initializeProvider } from './services/browserSessionManager'
 import { adapterFactories, runAllProvidersStreaming, runSingleProviderStreaming, regenerateProviderStreaming } from './services/orchestrator'
+import { initCaptureService, disposeCaptureService, getCaptureService } from './services/captureService'
 import { createQuery, listQueriesByConversation } from './db/queryRepo'
 import { createFullProviderResult, listResultsByQuery, updateProviderResult, deleteResultsByQueryAndProvider } from './db/resultRepo'
 import { saveRating, getRatingForResult } from './db/ratingRepo'
@@ -18,6 +19,8 @@ import {
 } from './db/conversationRepo'
 import type { ProviderName } from './types/provider'
 import type { StreamEvent } from './types/stream'
+import type { CaptureEvent } from './types/capture'
+import type { AppSettings } from './types/settings'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -27,13 +30,22 @@ function sendStreamEvent(event: StreamEvent): void {
   }
 }
 
+function sendCaptureEvent(event: CaptureEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('capture-event', event)
+  }
+}
+
 /**
  * Create an onEvent callback that persists results to DB and forwards to renderer.
  * Shared by all streaming IPC handlers to avoid duplication.
  */
 function createStreamHandler(queryId: string, conversationId: string): (event: StreamEvent) => void {
+  const queryProviders = new Set<ProviderName>()
   return (event: StreamEvent) => {
     if (event.type === 'completed') {
+      queryProviders.delete(event.provider)
+      getCaptureService().markProviderInactive(event.provider)
       const saved = createFullProviderResult({
         queryId,
         provider: event.provider,
@@ -50,6 +62,8 @@ function createStreamHandler(queryId: string, conversationId: string): (event: S
         upsertProviderThread(conversationId, event.provider, event.conversationUrl)
       }
     } else if (event.type === 'error') {
+      queryProviders.delete(event.provider)
+      getCaptureService().markProviderInactive(event.provider)
       createFullProviderResult({
         queryId,
         provider: event.provider,
@@ -63,7 +77,17 @@ function createStreamHandler(queryId: string, conversationId: string): (event: S
       })
       sendStreamEvent(event)
     } else if (event.type === 'turn-complete') {
+      // Fatal orchestrator paths may emit only turn-complete; clear anything
+      // that never produced a per-provider completed/error event.
+      for (const provider of queryProviders) {
+        getCaptureService().markProviderInactive(provider)
+      }
+      queryProviders.clear()
       touchConversation(conversationId)
+      sendStreamEvent(event)
+    } else if (event.type === 'started') {
+      queryProviders.add(event.provider)
+      getCaptureService().markProviderActive(event.provider)
       sendStreamEvent(event)
     } else {
       sendStreamEvent(event)
@@ -389,10 +413,108 @@ function registerIpc(): void {
     await shell.openExternal(url)
   })
 
+  // --- Capture board ---
+  ipcMain.handle('capture-list-turn', async (_event, turnId: string) => {
+    try {
+      if (!turnId) return { success: false, error: 'TURN_NOT_FOUND' }
+      const view = getCaptureService().listTurn(turnId)
+      return { success: true, data: { view } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.error('[IPC] capture-list-turn failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('capture-manual', async (_event, input: { turnId?: string; provider?: string; text?: string }) => {
+    try {
+      const result = await getCaptureService().captureManual(input ?? {})
+      return { success: true, data: result }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.warn('[IPC] capture-manual failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('capture-paste', async (_event, input: { turnId: string; provider: string }) => {
+    try {
+      if (!input?.turnId || !input?.provider) return { success: false, error: 'TURN_NOT_FOUND' }
+      const result = await getCaptureService().captureManual({
+        turnId: input.turnId,
+        provider: input.provider,
+        text: undefined,
+      })
+      return { success: true, data: result }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.warn('[IPC] capture-paste failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('capture-delete', async (_event, messageId: string) => {
+    try {
+      if (!messageId) return { success: false, error: 'MESSAGE_NOT_FOUND' }
+      const deleted = getCaptureService().deleteMessage(messageId)
+      return { success: true, data: { deleted } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('capture-reparse', async (_event, _captureId: string) => {
+    return { success: false, error: 'NO_PARSER' }
+  })
+
+  ipcMain.handle('capture-open-thread', async (_event, provider: string, url?: string) => {
+    try {
+      await getCaptureService().openThread(provider, url)
+      return { success: true }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.warn('[IPC] capture-open-thread failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('set-active-conversation', async (_event, conversationId: string | null) => {
+    try {
+      getCaptureService().setActiveConversation(conversationId ?? null)
+      return { success: true }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { success: false, error: message }
+    }
+  })
+
+  // --- Settings ---
+  ipcMain.handle('settings-get', async () => {
+    try {
+      return { success: true, data: { settings: getCaptureService().getSettings() } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('settings-set', async (_event, patch: Partial<AppSettings>) => {
+    try {
+      const settings = getCaptureService().updateSettings(patch ?? {})
+      return { success: true, data: { settings } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.error('[IPC] settings-set failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
 }
 
 app.whenReady().then(async () => {
   getDb()
+  initCaptureService({ emit: sendCaptureEvent })
   registerIpc()
   createWindow()
 
@@ -409,7 +531,19 @@ app.on('window-all-closed', () => {
   }
 })
 
-app.on('will-quit', async () => {
-  await closeAll()
-  closeDb()
+let shuttingDown = false
+app.on('before-quit', (event) => {
+  if (shuttingDown) return
+  event.preventDefault()
+  shuttingDown = true
+  void (async () => {
+    try {
+      // Flush capture writes before closing the DB and the browser.
+      await disposeCaptureService()
+      await closeAll()
+    } finally {
+      closeDb()
+      app.quit()
+    }
+  })()
 })

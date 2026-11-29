@@ -175,7 +175,9 @@ turndown.addRule('stripIframe', {
 
 // Strip SVG elements (icons, decorations)
 turndown.addRule('stripSvg', {
-  filter: 'svg',
+  filter(node) {
+    return node.nodeName.toLowerCase() === 'svg'
+  },
   replacement() {
     return ''
   },

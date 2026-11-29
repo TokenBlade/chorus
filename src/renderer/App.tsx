@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import QueryInput from './components/QueryInput'
 import InThreadInput from './components/InThreadInput'
 import TabbedResults from './components/TabbedResults'
+import CaptureBoard from './components/CaptureBoard'
 import HistoryList from './components/HistoryList'
 import ThemePicker from './components/ThemePicker'
 import LlmSelector from './components/LlmSelector'
@@ -10,6 +11,7 @@ import type { ThemeId } from './themes/themes'
 import { useLang } from './i18n/LangContext'
 import { ts } from './i18n/translations'
 import { getProviderLabel } from './utils/providerLabels'
+import type { CaptureEvent, CaptureTurnView } from './types/capture'
 
 type ProviderResultData = {
   id: string
@@ -71,6 +73,17 @@ declare global {
       regenerateProvider: (queryId: string, provider: string, conversationId: string) => Promise<{ success: boolean; error?: string }>
       rateOnProvider: (provider: string, rating: 'good' | 'bad') => Promise<{ success: boolean; error?: string }>
       openExternal: (url: string) => Promise<void>
+      captureListTurn: (turnId: string) => Promise<{ success: boolean; data?: { view: CaptureTurnView }; error?: string }>
+      capturePaste: (input: { turnId: string; provider: string }) => Promise<{ success: boolean; data?: { messageId: string; charCount: number }; error?: string }>
+      captureDelete: (messageId: string) => Promise<{ success: boolean; data?: { deleted: boolean }; error?: string }>
+      captureOpenThread: (provider: string, url?: string) => Promise<{ success: boolean; error?: string }>
+      captureManual: (input: { turnId?: string; provider?: string; text?: string }) => Promise<{ success: boolean; data?: { messageId: string; charCount: number }; error?: string }>
+      captureReparse: (captureId: string) => Promise<{ success: boolean; data?: { status: string }; error?: string }>
+      setActiveConversation: (conversationId: string | null) => Promise<{ success: boolean; error?: string }>
+      settingsGet: () => Promise<{ success: boolean; data?: { settings: unknown }; error?: string }>
+      settingsSet: (patch: unknown) => Promise<{ success: boolean; data?: { settings: unknown }; error?: string }>
+      onCaptureEvent: (callback: (data: CaptureEvent) => void) => void
+      removeCaptureEventListeners: () => void
     }
   }
 }
@@ -153,6 +166,8 @@ function App() {
   const [inThreadDrafts, setInThreadDrafts] = useState<Record<string, string>>({})
   const [selectedProviders, setSelectedProviders] = useState<string[]>(getLastUsedProviders)
   const [lockedProviders, setLockedProviders] = useState<string[] | null>(null)
+  const [viewMode, setViewMode] = useState<'board' | 'answers'>('board')
+  const [captureRefreshKey, setCaptureRefreshKey] = useState(0)
   const turnsEndRef = useRef<HTMLDivElement>(null)
   const queryToConvRef = useRef<Map<string, { conversationId: string; providers: string[] }>>(new Map())
   const activeConvIdRef = useRef(activeConversationId)
@@ -171,6 +186,9 @@ function App() {
 
   useEffect(() => {
     function handleStreamEvent(event: StreamEvent) {
+      if (event.type === 'completed' || event.type === 'turn-complete') {
+        setCaptureRefreshKey((key) => key + 1)
+      }
       const queryInfo = queryToConvRef.current.get(event.queryId)
       const eventConvId = queryInfo?.conversationId
       setConversationData((prev) => {
@@ -219,6 +237,20 @@ function App() {
     }
     window.electronAPI.onProviderStreamEvent(handleStreamEvent)
     return () => { window.electronAPI.removeProviderStreamListeners() }
+  }, [])
+
+  // Tell the capture normalizer which conversation the user is reading so a
+  // capture from a matching provider thread can be filed there.
+  useEffect(() => {
+    void window.electronAPI.setActiveConversation(activeConversationId)
+  }, [activeConversationId])
+
+  useEffect(() => {
+    function handleCaptureEvent(_event: CaptureEvent) {
+      setCaptureRefreshKey((key) => key + 1)
+    }
+    window.electronAPI.onCaptureEvent(handleCaptureEvent)
+    return () => { window.electronAPI.removeCaptureEventListeners() }
   }, [])
 
   async function handleSubmit(prompt: string) {
@@ -366,6 +398,22 @@ function App() {
 
         {conversationData && conversationData.turns.length > 0 ? (
           <>
+            <div className="thread-toolbar">
+              <div className="view-toggle">
+                <button
+                  className={viewMode === 'board' ? 'active' : ''}
+                  onClick={() => setViewMode('board')}
+                >
+                  {ts(lang, 'view.board')}
+                </button>
+                <button
+                  className={viewMode === 'answers' ? 'active' : ''}
+                  onClick={() => setViewMode('answers')}
+                >
+                  {ts(lang, 'view.answers')}
+                </button>
+              </div>
+            </div>
             <div className="conversation-thread">
               {conversationData.turns.map((turn, turnIndex) => {
                 const isLastTurn = turnIndex === conversationData.turns.length - 1
@@ -379,25 +427,29 @@ function App() {
                       <span className="turn-time">{new Date(turn.createdAt).toLocaleTimeString()}</span>
                       <CollapsiblePrompt text={turn.prompt} />
                     </div>
-                    <TabbedResults
-                      results={turn.results}
-                      autoCollapse={!isLastTurn}
-                      onStartInThread={(provider) => setInThreadProvider((prev) => prev === provider ? null : provider)}
-                      inThreadProvider={inThreadProvider}
-                      onRegenerate={isLastTurn ? (provider) => {
-                        if (!activeConversationId) return
-                        queryToConvRef.current.set(turn.queryId, { conversationId: activeConversationId, providers: turn.results.map((r) => r.provider) })
-                        setConversationData((prev) => {
-                          if (!prev) return prev
-                          return { ...prev, turns: prev.turns.map((t) => {
-                            if (t.queryId !== turn.queryId) return t
-                            const pendingResult = { id: `pending-${provider}`, provider, status: 'pending' as const, contentText: undefined, errorMessage: undefined, latencyMs: undefined, conversationUrl: undefined, userRating: undefined as 'good' | 'bad' | null | undefined }
-                            return { ...t, results: [...t.results.filter((r) => r.provider !== provider), pendingResult] }
-                          }) }
-                        })
-                        window.electronAPI.regenerateProvider(turn.queryId, provider, activeConversationId)
-                      } : undefined}
-                    />
+                    {viewMode === 'board' ? (
+                      <CaptureBoard turnId={turn.queryId} refreshKey={captureRefreshKey} />
+                    ) : (
+                      <TabbedResults
+                        results={turn.results}
+                        autoCollapse={!isLastTurn}
+                        onStartInThread={(provider) => setInThreadProvider((prev) => prev === provider ? null : provider)}
+                        inThreadProvider={inThreadProvider}
+                        onRegenerate={isLastTurn ? (provider) => {
+                          if (!activeConversationId) return
+                          queryToConvRef.current.set(turn.queryId, { conversationId: activeConversationId, providers: turn.results.map((r) => r.provider) })
+                          setConversationData((prev) => {
+                            if (!prev) return prev
+                            return { ...prev, turns: prev.turns.map((t) => {
+                              if (t.queryId !== turn.queryId) return t
+                              const pendingResult = { id: `pending-${provider}`, provider, status: 'pending' as const, contentText: undefined, errorMessage: undefined, latencyMs: undefined, conversationUrl: undefined, userRating: undefined as 'good' | 'bad' | null | undefined }
+                              return { ...t, results: [...t.results.filter((r) => r.provider !== provider), pendingResult] }
+                            }) }
+                          })
+                          window.electronAPI.regenerateProvider(turn.queryId, provider, activeConversationId)
+                        } : undefined}
+                      />
+                    )}
                   </div>
                 )
               })}

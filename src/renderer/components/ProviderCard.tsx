@@ -13,6 +13,7 @@ type ProviderResultData = {
   status: string
   latencyMs?: number
   contentText?: string
+  thinkingText?: string
   conversationUrl?: string
   errorMessage?: string
   userRating?: UserRating

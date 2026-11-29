@@ -106,14 +106,15 @@ async function ensureContext(): Promise<BrowserContext> {
     cleanStaleLock(profileDir)
     console.log(`[BrowserSession] Launching shared browser with profile: ${profileDir}`)
 
-    sharedContext = await chromium.launchPersistentContext(profileDir, {
+    const ctx = await chromium.launchPersistentContext(profileDir, {
       headless: false,
       viewport: { width: 1280, height: 900 },
       args: ['--disable-blink-features=AutomationControlled'],
     })
+    sharedContext = ctx
 
     console.log('[BrowserSession] Shared browser launched')
-    return sharedContext
+    return ctx
   })()
 
   try {
@@ -180,6 +181,17 @@ export function getPage(provider: ProviderName): Page {
 export function isInitialized(provider: ProviderName): boolean {
   const page = pages[provider]
   return !!page && !page.isClosed()
+}
+
+/** Shared Playwright context, or null before the browser has been launched. */
+export function getSharedContext(): BrowserContext | null {
+  return sharedContext
+}
+
+/** All open pages in the shared context (used by manual capture). */
+export function getOpenPages(): Page[] {
+  if (!sharedContext) return []
+  return sharedContext.pages().filter((page) => !page.isClosed())
 }
 
 export async function closeAll(): Promise<void> {
