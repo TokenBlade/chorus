@@ -149,7 +149,13 @@ export function getCapture(id: string, db: DbLike = getDb()): RawCapture | undef
 }
 
 export function listCaptures(
-  filter: { provider?: ProviderName; status?: RawCapture['status']; since?: string; limit?: number } = {},
+  filter: {
+    provider?: ProviderName
+    status?: RawCapture['status']
+    since?: string
+    limit?: number
+    offset?: number
+  } = {},
   db: DbLike = getDb()
 ): RawCapture[] {
   const clauses: string[] = []
@@ -168,9 +174,10 @@ export function listCaptures(
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
   const limit = Math.max(1, Math.min(filter.limit ?? 200, 1000))
+  const offset = Math.max(0, filter.offset ?? 0)
   const rows = db.prepare(
-    `SELECT * FROM captures ${where} ORDER BY captured_at DESC LIMIT ?`
-  ).all(...values, limit) as Record<string, unknown>[]
+    `SELECT * FROM captures ${where} ORDER BY captured_at DESC LIMIT ? OFFSET ?`
+  ).all(...values, limit, offset) as Record<string, unknown>[]
   return rows.map(mapCapture)
 }
 

@@ -11,6 +11,7 @@ import { CaptureNormalizer } from '../capture/normalizer'
 import { CaptureStore } from '../capture/store'
 import { CaptureRecorder } from '../capture/recorder'
 import { createDefaultWireRegistry } from '../capture/adapters'
+import { replayCaptures } from '../capture/replay'
 import type { ProviderWireRegistry } from '../capture/registry'
 import type { CaptureEvent, CaptureTurnView, RawCapture } from '../types/capture'
 import type { AppSettings } from '../types/settings'
@@ -362,6 +363,29 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
     recorder?.handleDropped(dropped.provider)
   }
   detachContextListener = onContextCreated((context) => recorder?.attach(context))
+
+  // Crash recovery: raw captures written before a quit/crash are reparsed with
+  // the current adapters (design §14). Deferred so window first-paint is not
+  // blocked by up to 200 body reads/parses; idempotent via message anchoring.
+  setImmediate(() => {
+    if (!service) return
+    try {
+      const recovered = replayCaptures({
+        db,
+        store,
+        normalizer,
+        registry,
+        status: 'raw',
+        limit: 200,
+      })
+      const parsed = recovered.filter((result) => !result.error).length
+      if (recovered.length > 0) {
+        console.log(`[CaptureService] Recovered ${parsed}/${recovered.length} unparsed raw captures`)
+      }
+    } catch (err) {
+      console.warn('[CaptureService] Raw capture recovery failed:', err)
+    }
+  })
 
   registerCaptureHotkey(settings.hotkey, runHotkeyCapture)
   // The capture hotkey path needs the visible page even before a BrowserWindow

@@ -10,7 +10,15 @@
   "bugs": {
     "url": "https://github.com/TokenBlade/chorus/issues"
   },
-  "keywords": ["llm", "ai", "chatgpt", "claude", "gemini", "electron", "multi-llm"],
+  "keywords": [
+    "llm",
+    "ai",
+    "chatgpt",
+    "claude",
+    "gemini",
+    "electron",
+    "multi-llm"
+  ],
   "license": "Apache-2.0",
   "main": "./out/main/index.js",
   "scripts": {
@@ -19,6 +27,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "verify-db": "tsx scripts/verify-db.ts",
+    "replay:captures": "ELECTRON_RUN_AS_NODE=1 electron -r tsx/cjs scripts/replay-captures.ts",
     "postinstall": "electron-rebuild -m .",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",

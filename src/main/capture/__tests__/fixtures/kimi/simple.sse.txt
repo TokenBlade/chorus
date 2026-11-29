@@ -1,0 +1,6 @@
+data: {"event":"cmpl","text":"Kimi "}
+
+data: {"event":"cmpl","text":"answer"}
+
+data: {"event":"all_done"}
+

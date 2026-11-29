@@ -6,7 +6,7 @@ const HOST_PROVIDERS: Array<{ hosts: string[]; provider: ProviderName }> = [
   { hosts: ['claude.ai', 'www.claude.ai'], provider: 'claude' },
   { hosts: ['gemini.google.com'], provider: 'gemini' },
   { hosts: ['chat.deepseek.com', 'deepseek.com', 'www.deepseek.com'], provider: 'deepseek' },
-  { hosts: ['kimi.com', 'www.kimi.com', 'moonshot.cn', 'www.moonshot.cn'], provider: 'moonshot' },
+  { hosts: ['kimi.com', 'www.kimi.com', 'kimi.moonshot.cn', 'moonshot.cn', 'www.moonshot.cn'], provider: 'moonshot' },
   { hosts: ['chat.z.ai', 'z.ai', 'www.z.ai'], provider: 'zai' },
 ]
 

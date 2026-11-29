@@ -1,0 +1,6 @@
+data: {"id":"z1","choices":[{"delta":{"content":"Z.AI "}}]}
+
+data: {"id":"z1","choices":[{"delta":{"content":"answer"}}]}
+
+data: {"type":"done"}
+

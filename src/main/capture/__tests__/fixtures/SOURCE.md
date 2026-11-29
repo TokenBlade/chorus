@@ -14,3 +14,10 @@ parsers as production-proven, capture one real stream per provider with DevTools
 - `chatgpt/error.sse.txt` — error frame only (no messages).
 - `claude/simple.sse.txt` — message_start / content_block_delta / message_stop.
 - `claude/thinking.sse.txt` — thinking deltas followed by answer text.
+- `deepseek/simple.sse.txt` — `{"v": ...}` deltas + FINISHED status frame.
+- `kimi/simple.sse.txt` — `cmpl` chunks + `all_done`.
+- `zai/simple.sse.txt` — OpenAI-compatible `choices[].delta.content` chunks.
+
+DeepSeek/Kimi/Z.AI endpoint shapes are **best-effort** (design §7.2 marks them as
+"needs DevTools confirmation"). Replace with sanitized real captures before
+claiming production parser coverage.

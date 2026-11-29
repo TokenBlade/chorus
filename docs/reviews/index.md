@@ -9,5 +9,5 @@
 | R1 | M1 采集底座/热键/Board | 2 | APPROVE | DONE | [R1-m1.md](./R1-m1.md) |
 | R2 | M2 Recorder/adapters | 3 | APPROVE | DONE | [R2-m2.md](./R2-m2.md) |
 | R3 | M3 综述 MVP | 1 | APPROVE | DONE | [R3-m3.md](./R3-m3.md) |
-| R4 | M4 补齐（若执行） | — | — | TODO | — |
+| R4 | M4 补齐（若执行） | 2 | APPROVE | DONE | [R4-m4.md](./R4-m4.md) |
 | R5 | 最终验收 | — | — | TODO | — |
