@@ -13,6 +13,44 @@ export type SettingsPatch = {
     : AppSettings[K]
 }
 
+function isTypeCompatible(expected: unknown, value: unknown): boolean {
+  if (expected === null) return value === null
+  return typeof value === typeof expected
+}
+
+/**
+ * Whitelist settings patches to known keys/types. IPC callers are local, but
+ * this keeps a buggy/compromised renderer from writing arbitrary structures
+ * into settings.json.
+ */
+export function sanitizeSettingsPatch(raw: unknown): SettingsPatch {
+  if (!isPlainObject(raw)) return {}
+  const sanitized: Record<string, unknown> = {}
+
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined) continue
+    const defaultEntry = (DEFAULT_SETTINGS as Record<string, unknown>)[key]
+    if (defaultEntry === undefined) continue
+    if (key === 'synthesis') {
+      if (!isPlainObject(value)) continue
+      const nested: Record<string, unknown> = {}
+      for (const [nestedKey, nestedValue] of Object.entries(value)) {
+        if (nestedValue === undefined) continue
+        const expected = (DEFAULT_SETTINGS.synthesis as Record<string, unknown>)[nestedKey]
+        if (expected === undefined) continue
+        if (!isTypeCompatible(expected, nestedValue)) continue
+        nested[nestedKey] = nestedValue
+      }
+      sanitized[key] = nested
+      continue
+    }
+    if (!isTypeCompatible(defaultEntry, value)) continue
+    sanitized[key] = value
+  }
+
+  return sanitized as SettingsPatch
+}
+
 export function mergeSettings(base: AppSettings, patch: SettingsPatch): AppSettings {
   const merged: Record<string, unknown> = { ...base }
   for (const [key, value] of Object.entries(patch)) {

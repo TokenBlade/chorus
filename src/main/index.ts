@@ -5,6 +5,7 @@ import { closeAll, isInitialized, initializeProvider } from './services/browserS
 import { adapterFactories, runAllProvidersStreaming, runSingleProviderStreaming, regenerateProviderStreaming } from './services/orchestrator'
 import { initCaptureService, disposeCaptureService, getCaptureService } from './services/captureService'
 import { SynthesisService } from './synthesis/service'
+import { sanitizeSettingsPatch } from './settings/store'
 import { createQuery, listQueriesByConversation } from './db/queryRepo'
 import { createFullProviderResult, findProviderResultByQueryProvider, listResultsByQuery, updateProviderResult, deleteResultsByQueryAndProvider } from './db/resultRepo'
 import { saveRating, getRatingForResult } from './db/ratingRepo'
@@ -458,7 +459,15 @@ function registerIpc(): void {
 
   // --- Open external URL in default browser ---
   ipcMain.handle('open-external', async (_event, url: string) => {
-    await shell.openExternal(url)
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('UNSUPPORTED_SCHEME')
+      }
+      await shell.openExternal(url)
+    } catch (err) {
+      console.warn('[IPC] open-external rejected:', err instanceof Error ? err.message : err)
+    }
   })
 
   // --- Capture board ---
@@ -614,7 +623,7 @@ function registerIpc(): void {
 
   ipcMain.handle('settings-set', async (_event, patch: Partial<AppSettings>) => {
     try {
-      const settings = getCaptureService().updateSettings(patch ?? {})
+      const settings = getCaptureService().updateSettings(sanitizeSettingsPatch(patch))
       return { success: true, data: { settings } }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -657,7 +666,8 @@ app.on('before-quit', (event) => {
   shuttingDown = true
   void (async () => {
     try {
-      // Flush capture writes before closing the DB and the browser.
+      // Stop synthesis writes, flush capture writes, then close DB/browser.
+      synthesisService?.dispose()
       await disposeCaptureService()
       await closeAll()
     } finally {

@@ -141,6 +141,30 @@ describe('SynthesisService', () => {
     expect(run.sources[0].charCount).toBe('newer answer'.length)
   })
 
+  it('does not write completion after dispose during shutdown', async () => {
+    addMessage('chatgpt', 'alpha answer')
+    let release!: (value: string) => void
+    const gate = new Promise<string>((resolve) => {
+      release = resolve
+    })
+    let started = false
+    const service = makeService(async () => {
+      started = true
+      return gate
+    })
+
+    const runId = service.start({ conversationId, turnId })
+    for (let i = 0; i < 20 && !started; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(started).toBe(true)
+    service.dispose()
+    release(OUTPUT)
+    await service.whenIdle()
+
+    const run = service.getRun(runId)!
+    expect(run.status).not.toBe('completed')
+    expect(run.output).toBeUndefined()
+  })
+
   it('marks interrupted pending/running runs as failed on startup', async () => {
     addMessage('chatgpt', 'answer')
     const service = makeService(async () => OUTPUT)

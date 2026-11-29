@@ -158,6 +158,20 @@ Example prompt for testing:
 
 ---
 
+## Capture Board and synthesis
+
+Chorus can also become a local capture layer for the conversations you have in its Chromium window.
+
+- **Capture Board** (default view) shows six provider slots per turn: captured / manual / capturing / parse failed / missing, with character counts and source.
+- Chorus records matching ChatGPT/Claude/DeepSeek/Kimi/Z.ai network responses in the background. Gemini remains manual for now.
+- **Manual capture**: copy an answer in Chromium and press **Cmd+Shift+9**; Chorus archives it under the visible provider's thread. You can also click **Paste** on a slot.
+- The **Answers** toggle shows the original side-by-side reader.
+- **Synthesize** builds a five-part synthesis (consensus, disagreements, unique insights, combined answer, uncertainties) from the turn's answers, with `[A]`-style citations back to the source messages.
+- Synthesis can run through a **web session** (ChatGPT/Claude/Gemini, without an API key) or a **local Ollama-compatible model** (default `http://127.0.0.1:11434`). Results can be copied, edited, exported as Markdown, and regenerated. While a web synthesis is running, Chorus sends to that provider wait for it to finish (up to 10 minutes).
+- Raw captures are stored locally (bodies over 2 MB spill to files) and expire after 30 days by default; normalized answers stay until you delete them from the Capture Board (deleting an answer removes the normalized copy and its citations; the original raw body expires with the retention window). Nothing is uploaded by Chorus itself.
+
+---
+
 ## Supported AI services
 
 | Service | Official website |
@@ -189,6 +203,10 @@ No. Chorus is intentionally restrained. It improves the experience of using mult
 
 No. Chorus uses your signed-in browser sessions but does not store your credentials.
 
+### Where are captured conversations stored?
+
+On your machine, in Chorus's app data directory (SQLite plus a `captures/` folder for large raw bodies). Nothing is uploaded by Chorus itself. Raw bodies expire after 30 days by default; you can delete individual captured answers from the Capture Board.
+
 ### What happens if I stop using Chorus?
 
 Your chats remain on the official AI websites you used. Chorus does not create lock-in.
@@ -213,11 +231,22 @@ npm run build
 
 The built app is written to `out/`.
 
-### Run tests
+### Run tests and type checks
 
 ```bash
 npm test
+npm run typecheck
 ```
+
+### Replay raw captures
+
+After changing a wire parser you can re-run it over stored raw responses (no need to chat again):
+
+```bash
+npm run replay:captures -- --db "/path/to/Chorus/app.db" --provider kimi --since 2026-11-01 --dry-run
+```
+
+`better-sqlite3` is compiled for Electron's ABI, so the script runs through `ELECTRON_RUN_AS_NODE=1 electron`; `--dry-run` opens the database read-only.
 
 ---
 

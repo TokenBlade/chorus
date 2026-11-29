@@ -65,6 +65,7 @@ export class SynthesisService {
   private readonly executorOverride?: (prompt: string, runId: string) => Promise<string>
   private readonly now: () => Date
   private readonly running = new Map<string, Promise<void>>()
+  private disposed = false
 
   constructor(options: SynthesisServiceOptions) {
     this.db = options.db ?? getDb()
@@ -145,6 +146,15 @@ export class SynthesisService {
     })
     this.running.set(runId, task)
     return runId
+  }
+
+  /**
+   * Stop writing results during shutdown. In-flight executors cannot be
+   * cancelled safely (web tab / local HTTP), so they are allowed to finish but
+   * must not touch the DB after closeDb().
+   */
+  dispose(): void {
+    this.disposed = true
   }
 
   /** Wait for all background runs (tests and graceful shutdown). */
@@ -257,6 +267,7 @@ export class SynthesisService {
         raw = await this.executorFor(runId, input, true)(prompt)
       }
       if (!raw.trim()) throw new Error('EMPTY_RESPONSE')
+      if (this.disposed) return
 
       const labels = input.labeled.map((source) => source.label)
       const parsed = parseSynthesisOutput(raw, labels)
@@ -283,6 +294,7 @@ export class SynthesisService {
       )
       this.emit({ type: 'completed', synthesisId: runId, output: parsed })
     } catch (err) {
+      if (this.disposed) return
       const message = err instanceof Error ? err.message : String(err)
       updateSynthesisRun(
         runId,
@@ -308,26 +320,37 @@ export class SynthesisService {
     input: { executor: SynthesisExecutor; provider: ProviderName; model?: string },
     keepFinalTab = true
   ): (prompt: string) => Promise<string> {
+    if (this.disposed) throw new Error('SYNTHESIS_DISPOSED')
+
+    const guard =
+      (run: (prompt: string) => Promise<string>) =>
+      async (prompt: string): Promise<string> => {
+        if (this.disposed) throw new Error('SYNTHESIS_DISPOSED')
+        return run(prompt)
+      }
+
     if (this.executorOverride) {
-      return (prompt) => this.executorOverride!(prompt, runId)
+      return guard((prompt) => this.executorOverride!(prompt, runId))
     }
 
     const settings = this.settings()
     if (input.executor === 'local') {
-      return (prompt) =>
+      return guard((prompt) =>
         runLocalExecutor({
           endpoint: settings.synthesis.localEndpoint,
           model: input.model ?? settings.synthesis.localModel,
           prompt,
         })
+      )
     }
     if (input.executor === 'web') {
-      return (prompt) =>
+      return guard((prompt) =>
         runWebExecutor({
           provider: input.provider,
           prompt,
           keepTab: keepFinalTab && settings.synthesis.keepSynthesisTab,
         })
+      )
     }
     throw new Error('NOT_IMPLEMENTED')
   }

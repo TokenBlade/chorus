@@ -42,11 +42,3 @@ export function unregisterCaptureHotkey(): void {
   registeredAccelerator = null
 }
 
-export function unregisterAllHotkeys(): void {
-  registeredAccelerator = null
-  try {
-    globalShortcut.unregisterAll()
-  } catch {
-    // Best effort during shutdown.
-  }
-}

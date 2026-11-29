@@ -158,6 +158,20 @@ npm start
 
 ---
 
+## 采集面板与综述
+
+Chorus 也可以作为 Chromium 窗口里对话的本地采集层。
+
+- **采集面板**（默认视图）按轮展示六个模型槽位：已捕获 / 手动 / 采集中 / 解析失败 / 缺失，并显示字符数与来源。
+- Chorus 会在后台记录 ChatGPT/Claude/DeepSeek/Kimi/Z.ai 的匹配网络响应；Gemini 目前仍以手动为主。
+- **手动捕获**：在 Chromium 中复制回答，按 **Cmd+Shift+9**，Chorus 会归档到当前可见模型的线程；也可以点槽位上的「粘贴」。
+- **回答**切换回原来的并排阅读视图。
+- **生成综述**会基于本轮回答生成五段式结果（共识、分歧、独有洞见、综合回答、不确定点），并用 `[A]` 形式引用来源消息。
+- 综述可通过**官网会话**（ChatGPT/Claude/Gemini，无需 API Key）或**本地 Ollama 兼容模型**（默认 `http://127.0.0.1:11434`）执行。结果可复制、编辑、导出 Markdown、重新生成。官网综述运行期间，从 Chorus 向该模型发送消息会等待其完成（最长 10 分钟）。
+- 原始捕获默认本地保留 30 天（超过 2 MB 的响应体落文件），规范化后的回答保留到你从采集面板手动删除为止（删除会同时移除引用；原始响应体按保留期到期）。Chorus 本身不会上传内容。
+
+---
+
 ## 支持的 AI 服务
 
 | 服务 | 官方网站 |
@@ -189,6 +203,10 @@ npm start
 
 不会。Chorus 使用的是你已登录的本地浏览器会话，不会保存账号密码。
 
+### 采集的对话保存在哪里？
+
+保存在本机的 Chorus 应用数据目录（SQLite 数据库，加上存放大响应体的 `captures/` 目录）。Chorus 本身不会上传内容。原始响应体默认保留 30 天；可以在采集面板里删除单条捕获。
+
 ### 如果以后不用 Chorus 了怎么办？
 
 你的对话仍然保留在你使用的官方 AI 网站中，不会因为离开 Chorus 而丢失。
@@ -213,11 +231,22 @@ npm run build
 
 构建结果会输出到 `out/` 目录。
 
-### 运行测试
+### 运行测试与类型检查
 
 ```bash
 npm test
+npm run typecheck
 ```
+
+### 回放原始捕获
+
+修改 wire parser 后，可以对已保存的原始响应重新解析（不需要重新和模型对话）：
+
+```bash
+npm run replay:captures -- --db "/path/to/Chorus/app.db" --provider kimi --since 2026-11-01 --dry-run
+```
+
+`better-sqlite3` 按 Electron ABI 编译，所以脚本通过 `ELECTRON_RUN_AS_NODE=1 electron` 运行；`--dry-run` 以只读方式打开数据库。
 
 ---
 

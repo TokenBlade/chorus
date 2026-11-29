@@ -730,7 +730,7 @@ export function computeCitationCoverage(finalAnswer: string, labels: string[]): 
 | M5.3 | 最终评审 | 把汇总 diff、DoD、测试结果交 reviewer（≤3 轮）；BLOCK 按 §1 处理 |
 | M5.4 | 收尾 | 更新本文件状态/日志、README 简短使用说明（热键/Board/综述）、最终 commit + push |
 
-M5 无新代码；若 M5 发现缺陷，回到对应里程碑修复并重跑该里程碑门禁。
+M5 以验收为主，但允许收尾修复：本轮增加了 synthesis shutdown guard、settings patch 白名单与 open-external scheme 校验，并补了对应测试。若 M5 发现缺陷，回到对应里程碑修复并重跑门禁。
 
 ---
 
@@ -763,8 +763,8 @@ M5 无新代码；若 M5 发现缺陷，回到对应里程碑修复并重跑该�
 | M1 | Phase 1 底座/热键/Board | DONE | R1 APPROVE（2 轮） | typecheck/test/build 全绿（98 用例） | 待填 |
 | M2 | Phase 2 Recorder/2 adapters | DONE | R2 APPROVE（3 轮） | typecheck/test/build 全绿（133 用例，含 Playwright 集成） | 待填 |
 | M3 | Phase 3 综述 MVP | DONE | R3 APPROVE（1 轮） | typecheck/test/build 全绿（173 用例） | f5e996d |
-| M4 | Phase 4 补齐（尽力） | DONE | R4 APPROVE（2 轮） | typecheck/test/build + replay CLI 冒烟（189 用例） | 待填 |
-| M5 | 最终验收/DoD | TODO | 最终评审（≤3 轮） | 4 命令 + 手工清单 | — |
+| M4 | Phase 4 补齐（尽力） | DONE | R4 APPROVE（2 轮） | typecheck/test/build + replay CLI 冒烟（189 用例） | 2336dd9 |
+| M5 | 最终验收/DoD | DONE | R5 APPROVE（1 轮） | typecheck/test/build 全绿；DoD 报告已出；191 用例 | 939f968 |
 
 ## 6. 执行日志
 
@@ -778,7 +778,8 @@ M5 无新代码；若 M5 发现缺陷，回到对应里程碑修复并重跑该�
 | 2026-11-29 | M1 | 采集底座：schema/迁移、captureRepo/synthesisRepo、normalizer、CaptureStore、settings、热键/手动捕获、IPC、CaptureBoard；R1 后修复删除同步/溢出/active/parser_version 等，98 测试 | typecheck + test + build 全绿 | R1 第 1 轮 BLOCK → 第 2 轮 APPROVE | 109199c |
 | 2026-11-29 | M2 | Recorder + ChatGPT/Claude SSE adapter + 归一化 + Playwright 集成；R2 修复 completed upsert、历史 GET 误匹配、Claude reparse 幻影 turn、背压 active 泄漏、prompt 竞态绑错 thread；133 测试 | typecheck + test + build 全绿 | R2 第 1/2 轮 BLOCK → 第 3 轮 APPROVE | c80bcea |
 | 2026-11-30 | M3 | 综述 MVP：page resolver、prompt/匿名化、service、local/web executor、synthesis IPC、SynthesisPanel、synthesis tab 排除；R3 后补 selectSources 测试/锁提示/map-reduce tab/崩溃恢复/fenced heading；173 测试 | typecheck + test + build 全绿 | R3 第 1 轮 APPROVE | f5e996d |
-| 2026-11-30 | M4 | DeepSeek/Kimi/Z.AI adapter、replay CLI、启动 raw 恢复；R4 修复元数据帧污染、伪造会话 id、dry-run 写库、CLI 安全、启动阻塞；189 测试 | typecheck + test + build + CLI 冒烟 | R4 第 1 轮 BLOCK → 第 2 轮 APPROVE | 待填 |
+| 2026-11-30 | M4 | DeepSeek/Kimi/Z.AI adapter、replay CLI、启动 raw 恢复；R4 修复元数据帧污染、伪造会话 id、dry-run 写库、CLI 安全、启动阻塞；189 测试 | typecheck + test + build + CLI 冒烟 | R4 第 1 轮 BLOCK → 第 2 轮 APPROVE | 2336dd9 |
+| 2026-11-30 | M5 | DoD 报告、README 采集/综述说明、synthesis shutdown guard、settings 白名单、openExternal 校验；R5 最终评审 APPROVE；191 测试 | typecheck + test + build + replay CLI | R5 第 1 轮 APPROVE | 待填 |
 
 ## 7. 跨 Session 交接清单
 
