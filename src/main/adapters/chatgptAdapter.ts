@@ -92,9 +92,9 @@ async function findFirstOptional(page: Page, selectors: readonly string[], timeo
 // ChatGPT Adapter
 // ---------------------------------------------------------------------------
 
-export function createChatGPTAdapter(): LlmAdapter {
+export function createChatGPTAdapter(pageResolver: () => Page = () => getPage('chatgpt')): LlmAdapter {
   function getChatGPTPage(): Page {
-    return getPage('chatgpt')
+    return pageResolver()
   }
 
   return {

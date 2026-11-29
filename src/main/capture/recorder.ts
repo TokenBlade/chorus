@@ -9,6 +9,19 @@ import type { DbLike } from '../db/sql'
 
 const MAX_WS_BUFFER_BYTES = 8 * 1024 * 1024
 
+// Web synthesis opens a dedicated tab whose prompt/response must not be archived
+// as a normal provider answer (design §9.4 uses a SynthesisCaptureSession; a page
+// exclusion is the MVP equivalent). WeakSet keeps this leak-free on tab close.
+const excludedPages = new WeakSet<Page>()
+
+export function excludePageFromCapture(page: Page): void {
+  excludedPages.add(page)
+}
+
+export function isPageExcludedFromCapture(page: Page): boolean {
+  return excludedPages.has(page)
+}
+
 type PageHandlers = {
   onResponse: (response: Response) => void
   onWebSocket: (ws: WebSocket) => void
@@ -143,6 +156,7 @@ export class CaptureRecorder {
 
   private async handleResponse(page: Page, response: Response): Promise<void> {
     if (this.captureMode() === 'manual') return
+    if (isPageExcludedFromCapture(page)) return
 
     let resourceType = ''
     try {
@@ -244,6 +258,7 @@ export class CaptureRecorder {
 
   private async attachWebSocket(page: Page, ws: WebSocket): Promise<void> {
     if (this.captureMode() === 'manual') return
+    if (isPageExcludedFromCapture(page)) return
 
     let url: URL
     try {

@@ -100,9 +100,9 @@ async function findFirstOptional(page: Page, selectors: readonly string[], timeo
 // Gemini Adapter
 // ---------------------------------------------------------------------------
 
-export function createGeminiAdapter(): LlmAdapter {
+export function createGeminiAdapter(pageResolver: () => Page = () => getPage('gemini')): LlmAdapter {
   function getGeminiPage(): Page {
-    return getPage('gemini')
+    return pageResolver()
   }
 
   return {

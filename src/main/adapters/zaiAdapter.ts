@@ -143,9 +143,9 @@ async function extractResponseByPosition(page: Page): Promise<string> {
 // Z.AI Adapter
 // ---------------------------------------------------------------------------
 
-export function createZaiAdapter(): LlmAdapter {
+export function createZaiAdapter(pageResolver: () => Page = () => getPage('zai')): LlmAdapter {
   function getZaiPage(): Page {
-    return getPage('zai')
+    return pageResolver()
   }
 
   return {

@@ -222,9 +222,9 @@ async function extractResponseByPosition(page: Page): Promise<string> {
 // Moonshot/Kimi Adapter
 // ---------------------------------------------------------------------------
 
-export function createMoonshotAdapter(): LlmAdapter {
+export function createMoonshotAdapter(pageResolver: () => Page = () => getPage('moonshot')): LlmAdapter {
   function getMoonshotPage(): Page {
-    return getPage('moonshot')
+    return pageResolver()
   }
 
   return {

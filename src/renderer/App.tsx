@@ -3,6 +3,7 @@ import QueryInput from './components/QueryInput'
 import InThreadInput from './components/InThreadInput'
 import TabbedResults from './components/TabbedResults'
 import CaptureBoard from './components/CaptureBoard'
+import SynthesisPanel from './components/SynthesisPanel'
 import HistoryList from './components/HistoryList'
 import ThemePicker from './components/ThemePicker'
 import LlmSelector from './components/LlmSelector'
@@ -12,6 +13,7 @@ import { useLang } from './i18n/LangContext'
 import { ts } from './i18n/translations'
 import { getProviderLabel } from './utils/providerLabels'
 import type { CaptureEvent, CaptureTurnView } from './types/capture'
+import type { SynthesisEvent, SynthesisRunView } from './types/synthesis'
 
 type ProviderResultData = {
   id: string
@@ -82,6 +84,20 @@ declare global {
       setActiveConversation: (conversationId: string | null) => Promise<{ success: boolean; error?: string }>
       settingsGet: () => Promise<{ success: boolean; data?: { settings: unknown }; error?: string }>
       settingsSet: (patch: unknown) => Promise<{ success: boolean; data?: { settings: unknown }; error?: string }>
+      synthesisRun: (input: {
+        conversationId: string
+        turnId: string
+        messageIds?: string[]
+        executor?: 'web' | 'local' | 'api'
+        synthesizerProvider?: string
+        model?: string
+        mode?: 'balanced' | 'concise' | 'critical'
+      }) => Promise<{ success: boolean; data?: { synthesisId: string }; error?: string }>
+      synthesisGet: (id: string) => Promise<{ success: boolean; data?: { run: SynthesisRunView }; error?: string }>
+      synthesisList: (conversationId: string) => Promise<{ success: boolean; data?: { runs: SynthesisRunView[] }; error?: string }>
+      synthesisUpdate: (input: { id: string; output: string }) => Promise<{ success: boolean; data?: { run: SynthesisRunView }; error?: string }>
+      onSynthesisEvent: (callback: (data: SynthesisEvent) => void) => void
+      removeSynthesisEventListeners: () => void
       onCaptureEvent: (callback: (data: CaptureEvent) => void) => void
       removeCaptureEventListeners: () => void
     }
@@ -168,6 +184,7 @@ function App() {
   const [lockedProviders, setLockedProviders] = useState<string[] | null>(null)
   const [viewMode, setViewMode] = useState<'board' | 'answers'>('board')
   const [captureRefreshKey, setCaptureRefreshKey] = useState(0)
+  const [synthesisTurnId, setSynthesisTurnId] = useState<string | null>(null)
   const turnsEndRef = useRef<HTMLDivElement>(null)
   const queryToConvRef = useRef<Map<string, { conversationId: string; providers: string[] }>>(new Map())
   const activeConvIdRef = useRef(activeConversationId)
@@ -283,7 +300,7 @@ function App() {
   }
 
   async function handleSelectConversation(conversationId: string) {
-    setError(''); setInThreadProvider(null); setActiveConversationId(conversationId)
+    setError(''); setInThreadProvider(null); setSynthesisTurnId(null); setActiveConversationId(conversationId)
     try {
       const res = await window.electronAPI.getConversationDetails(conversationId)
       if (res.success && res.data) {
@@ -342,7 +359,7 @@ function App() {
   }
 
   function handleNewChat() {
-    setActiveConversationId(null); setConversationData(null); setInThreadProvider(null)
+    setActiveConversationId(null); setConversationData(null); setInThreadProvider(null); setSynthesisTurnId(null)
     setInThreadDrafts({}); setLockedProviders(null); setSelectedProviders(getLastUsedProviders()); setError('')
   }
 
@@ -430,7 +447,11 @@ function App() {
                       <CollapsiblePrompt text={turn.prompt} />
                     </div>
                     {viewMode === 'board' ? (
-                      <CaptureBoard turnId={turn.queryId} refreshKey={captureRefreshKey} />
+                      <CaptureBoard
+                        turnId={turn.queryId}
+                        refreshKey={captureRefreshKey}
+                        onSynthesis={() => setSynthesisTurnId(turn.queryId)}
+                      />
                     ) : (
                       <TabbedResults
                         results={turn.results}
@@ -457,6 +478,22 @@ function App() {
               })}
               <div ref={turnsEndRef} />
             </div>
+            {activeConversationId &&
+              synthesisTurnId &&
+              (() => {
+                const synthesisTurn = conversationData?.turns.find(
+                  (turn) => turn.queryId === synthesisTurnId
+                )
+                if (!synthesisTurn) return null
+                return (
+                  <SynthesisPanel
+                    conversationId={activeConversationId}
+                    turnId={synthesisTurn.queryId}
+                    question={synthesisTurn.prompt}
+                    onClose={() => setSynthesisTurnId(null)}
+                  />
+                )
+              })()}
             {inThreadProvider ? (
               <InThreadInput provider={inThreadProvider} onSubmit={handleInThreadSubmit} disabled={busy}
                 draft={inThreadDrafts[inThreadProvider] || ''}

@@ -27,6 +27,7 @@ import {
 } from './manualCapture'
 import { providerForUrl } from '../capture/registry'
 import { registerCaptureHotkey, unregisterCaptureHotkey } from './hotkeys'
+import { isPageExcludedFromCapture } from '../capture/recorder'
 
 export type CaptureServiceDeps = {
   emit: (event: CaptureEvent) => void
@@ -116,6 +117,11 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
     syncProviderResults: settings.syncProviderResults,
   })
 
+  function captureVisiblePages() {
+    // Never let a kept web-synthesis tab become the hotkey/manual capture target.
+    return getOpenPages().filter((page) => !isPageExcludedFromCapture(page))
+  }
+
   async function runHotkeyCapture(): Promise<void> {
     if (hotkeyBusy) return
     hotkeyBusy = true
@@ -126,7 +132,7 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
         notify('Chorus capture', 'Clipboard is empty — copy the answer first.')
         return
       }
-      const page = await findVisiblePage(getOpenPages())
+      const page = await findVisiblePage(captureVisiblePages())
       if (!page) throw new Error('NO_PROVIDER')
       provider = providerForUrl(page.url())
       if (!provider) throw new Error('NO_PROVIDER')
@@ -190,7 +196,7 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
       let pageUrl: string | undefined
 
       if (!provider) {
-        const page = await findVisiblePage(getOpenPages())
+        const page = await findVisiblePage(captureVisiblePages())
         if (page) {
           provider = providerForUrl(page.url()) ?? undefined
           pageUrl = page.url()
@@ -214,7 +220,7 @@ export function initCaptureService(deps: CaptureServiceDeps): CaptureService {
       }
 
       if (!pageUrl) {
-        const page = await findVisiblePage(getOpenPages())
+        const page = await findVisiblePage(captureVisiblePages())
         pageUrl = page?.url()
       }
       if (!pageUrl) throw new Error('NO_PROVIDER')

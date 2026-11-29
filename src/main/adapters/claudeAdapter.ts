@@ -88,9 +88,9 @@ async function findFirstOptional(page: Page, selectors: readonly string[], timeo
 // Claude Adapter
 // ---------------------------------------------------------------------------
 
-export function createClaudeAdapter(): LlmAdapter {
+export function createClaudeAdapter(pageResolver: () => Page = () => getPage('claude')): LlmAdapter {
   function getClaudePage(): Page {
-    return getPage('claude')
+    return pageResolver()
   }
 
   return {

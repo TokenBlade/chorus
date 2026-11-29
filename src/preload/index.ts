@@ -71,4 +71,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Settings
   settingsGet: () => ipcRenderer.invoke('settings-get'),
   settingsSet: (patch: unknown) => ipcRenderer.invoke('settings-set', patch),
+
+  // Synthesis
+  synthesisRun: (input: {
+    conversationId: string
+    turnId: string
+    messageIds?: string[]
+    executor?: 'web' | 'local' | 'api'
+    synthesizerProvider?: string
+    model?: string
+    mode?: 'balanced' | 'concise' | 'critical'
+  }) => ipcRenderer.invoke('synthesis-run', input),
+  synthesisGet: (id: string) => ipcRenderer.invoke('synthesis-get', id),
+  synthesisList: (conversationId: string) => ipcRenderer.invoke('synthesis-list', conversationId),
+  synthesisUpdate: (input: { id: string; output: string }) =>
+    ipcRenderer.invoke('synthesis-update', input),
+  onSynthesisEvent: (callback: (data: unknown) => void) => {
+    ipcRenderer.on('synthesis-event', (_event, data) => callback(data))
+  },
+  removeSynthesisEventListeners: () => {
+    ipcRenderer.removeAllListeners('synthesis-event')
+  },
 })

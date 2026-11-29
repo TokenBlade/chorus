@@ -26,6 +26,7 @@ export type InsertSynthesisRunInput = {
 
 export type UpdateSynthesisRunPatch = {
   status?: SynthesisStatus
+  prompt?: string
   output?: string | null
   originalOutput?: string | null
   sourcesJson?: string | null
@@ -97,6 +98,7 @@ export function updateSynthesisRun(
 ): void {
   const columnMap: Record<string, string> = {
     status: 'status',
+    prompt: 'prompt',
     output: 'output',
     originalOutput: 'original_output',
     sourcesJson: 'sources_json',
@@ -164,6 +166,7 @@ function mapRun(row: RunRow, sources: SynthesisSourceView[]): SynthesisRunView {
     synthesizerProvider: row.synthesizer_provider ?? undefined,
     synthesizerModel: row.synthesizer_model ?? undefined,
     strategy: row.strategy as SynthesisStrategy,
+    prompt: row.prompt,
     output: row.output ?? undefined,
     originalOutput: row.original_output ?? undefined,
     sources,
@@ -196,7 +199,19 @@ export function listSynthesisRuns(
 
 export type SynthesisSourcesJson = {
   seed: number
+  mode?: import('../types/synthesis').SynthesisMode
+  anonymize?: boolean
   sources: SynthesisSourceView[]
+}
+
+export function getSynthesisSourcesJson(
+  id: string,
+  db: DbLike = getDb()
+): string | undefined {
+  const row = db.prepare('SELECT sources_json FROM synthesis_runs WHERE id = ?').get(id) as
+    | { sources_json: string | null }
+    | undefined
+  return row?.sources_json ?? undefined
 }
 
 export function parseSourcesJson(raw: string | null | undefined): SynthesisSourcesJson | undefined {

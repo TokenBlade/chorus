@@ -4,6 +4,7 @@ import { getDb, closeDb } from './db/db'
 import { closeAll, isInitialized, initializeProvider } from './services/browserSessionManager'
 import { adapterFactories, runAllProvidersStreaming, runSingleProviderStreaming, regenerateProviderStreaming } from './services/orchestrator'
 import { initCaptureService, disposeCaptureService, getCaptureService } from './services/captureService'
+import { SynthesisService } from './synthesis/service'
 import { createQuery, listQueriesByConversation } from './db/queryRepo'
 import { createFullProviderResult, findProviderResultByQueryProvider, listResultsByQuery, updateProviderResult, deleteResultsByQueryAndProvider } from './db/resultRepo'
 import { saveRating, getRatingForResult } from './db/ratingRepo'
@@ -21,6 +22,7 @@ import type { ProviderName } from './types/provider'
 import type { StreamEvent } from './types/stream'
 import type { CaptureEvent } from './types/capture'
 import type { AppSettings } from './types/settings'
+import type { SynthesisEvent, SynthesisExecutor, SynthesisMode } from './types/synthesis'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -34,6 +36,19 @@ function sendCaptureEvent(event: CaptureEvent): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('capture-event', event)
   }
+}
+
+function sendSynthesisEvent(event: SynthesisEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('synthesis-event', event)
+  }
+}
+
+let synthesisService: SynthesisService | null = null
+
+function getSynthesisService(): SynthesisService {
+  if (!synthesisService) throw new Error('SYNTHESIS_NOT_INITIALIZED')
+  return synthesisService
 }
 
 /**
@@ -530,6 +545,63 @@ function registerIpc(): void {
     }
   })
 
+  // --- Synthesis ---
+  ipcMain.handle('synthesis-run', async (_event, input: {
+    conversationId: string
+    turnId: string
+    messageIds?: string[]
+    executor?: SynthesisExecutor
+    synthesizerProvider?: ProviderName
+    model?: string
+    mode?: SynthesisMode
+  }) => {
+    try {
+      if (!input?.conversationId || !input?.turnId) {
+        return { success: false, error: 'TURN_NOT_FOUND' }
+      }
+      const synthesisId = getSynthesisService().start(input)
+      return { success: true, data: { synthesisId } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.warn('[IPC] synthesis-run failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('synthesis-get', async (_event, id: string) => {
+    try {
+      const run = getSynthesisService().getRun(id)
+      if (!run) return { success: false, error: 'SYNTHESIS_NOT_FOUND' }
+      return { success: true, data: { run } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('synthesis-list', async (_event, conversationId: string) => {
+    try {
+      const runs = getSynthesisService().listRuns(conversationId)
+      return { success: true, data: { runs } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('synthesis-update', async (_event, input: { id: string; output: string }) => {
+    try {
+      if (!input?.id || typeof input.output !== 'string') {
+        return { success: false, error: 'SYNTHESIS_NOT_FOUND' }
+      }
+      return { success: true, data: { run: getSynthesisService().updateOutput(input.id, input.output) } }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.warn('[IPC] synthesis-update failed:', message)
+      return { success: false, error: message }
+    }
+  })
+
   // --- Settings ---
   ipcMain.handle('settings-get', async () => {
     try {
@@ -556,6 +628,12 @@ function registerIpc(): void {
 app.whenReady().then(async () => {
   getDb()
   initCaptureService({ emit: sendCaptureEvent })
+  synthesisService = new SynthesisService({
+    settings: () => getCaptureService().getSettings(),
+    emit: sendSynthesisEvent,
+  })
+  const recovered = synthesisService.recoverInterruptedRuns()
+  if (recovered > 0) console.warn(`[Synthesis] Marked ${recovered} interrupted run(s) as failed`)
   registerIpc()
   createWindow()
 

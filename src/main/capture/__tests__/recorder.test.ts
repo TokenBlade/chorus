@@ -8,7 +8,7 @@ import { createTestDb, closeTestDb, type TestDb } from '../../db/__tests__/helpe
 import { createDefaultWireRegistry } from '../adapters'
 import { CaptureStore } from '../store'
 import { CaptureNormalizer } from '../normalizer'
-import { CaptureRecorder } from '../recorder'
+import { CaptureRecorder, excludePageFromCapture } from '../recorder'
 import { listCaptures, listMessagesForTurn } from '../../db/captureRepo'
 import type { CaptureEvent } from '../../types/capture'
 
@@ -216,6 +216,17 @@ describe('CaptureRecorder', () => {
     page.emit('response', makeResponse(page))
     await store.idle()
     expect(listCaptures({ provider: 'chatgpt' }, testDb.db)).toHaveLength(1)
+  })
+
+  it('does not capture pages excluded for web synthesis', async () => {
+    build()
+    const page = new FakePage('https://chatgpt.com/c/synthesis')
+    recorder.attach(new FakeContext([page as unknown as Page]) as unknown as BrowserContext)
+    excludePageFromCapture(page as unknown as Page)
+
+    page.emit('response', makeResponse(page))
+    await store.idle()
+    expect(listCaptures({}, testDb.db)).toHaveLength(0)
   })
 
   it('does not capture in manual-only mode', async () => {

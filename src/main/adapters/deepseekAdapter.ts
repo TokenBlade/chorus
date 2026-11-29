@@ -76,9 +76,9 @@ async function findFirstOptional(page: Page, selectors: readonly string[], timeo
 // DeepSeek Adapter
 // ---------------------------------------------------------------------------
 
-export function createDeepSeekAdapter(): LlmAdapter {
+export function createDeepSeekAdapter(pageResolver: () => Page = () => getPage('deepseek')): LlmAdapter {
   function getDeepSeekPage(): Page {
-    return getPage('deepseek')
+    return pageResolver()
   }
 
   return {

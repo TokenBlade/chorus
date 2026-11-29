@@ -120,7 +120,7 @@ export default function CaptureBoard({ turnId, refreshKey, onSynthesis, synthesi
           <button
             className="capture-synthesize-btn"
             onClick={onSynthesis}
-            disabled={!synthesisEnabled || capturedCount === 0}
+            disabled={capturedCount === 0 || synthesisEnabled === false}
             title={ts(lang, 'synthesis.open')}
           >
             {ts(lang, 'synthesis.button')}
