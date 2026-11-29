@@ -764,7 +764,7 @@ M5 以验收为主，但允许收尾修复：本轮增加了 synthesis shutdown 
 | M2 | Phase 2 Recorder/2 adapters | DONE | R2 APPROVE（3 轮） | typecheck/test/build 全绿（133 用例，含 Playwright 集成） | 待填 |
 | M3 | Phase 3 综述 MVP | DONE | R3 APPROVE（1 轮） | typecheck/test/build 全绿（173 用例） | f5e996d |
 | M4 | Phase 4 补齐（尽力） | DONE | R4 APPROVE（2 轮） | typecheck/test/build + replay CLI 冒烟（189 用例） | 2336dd9 |
-| M5 | 最终验收/DoD | DONE | R5 APPROVE（1 轮） | typecheck/test/build 全绿；DoD 报告已出；191 用例 | 939f968 |
+| M5 | 最终验收/DoD | DONE | R5 APPROVE（1 轮） | typecheck/test/build 全绿；DoD 报告已出；191 用例 | 4053a5d |
 
 ## 6. 执行日志
 
