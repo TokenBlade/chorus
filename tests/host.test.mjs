@@ -21,11 +21,19 @@ test('packed plugin registers an independent visible conversation and restores i
   })
 })
 
-test('the work entry refuses questions and the receipt command never echoes work input', async () => {
+test('the work entry refuses questions and the receipt command never echoes work input', async t => {
   const { apply } = await import('../dist/dsh-plugin/src/index.js')
   const handlers = new Map()
-  apply({ commands: { register: cmd => handlers.set(cmd.name, cmd.handler) } })
-  for (const name of ['chorus', 'choruscheck']) {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const previous = process.env.DSH_HOME
+  const dir = mkdtempSync((await import('node:os')).tmpdir() + '/chorus-command-')
+  process.env.DSH_HOME = dir
+  let close
+  apply({ on: (_, fn) => { close = fn }, get: () => undefined, commands: { register: cmd => handlers.set(cmd.name, cmd.handler) } })
+  if (previous === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = previous
+  t.after(() => { close(); rmSync(dir, { recursive: true, force: true }) })
+  for (const name of ['chorus', 'choruscheck', 'cho']) {
     const result = await handlers.get(name)({ agent: { session: { id: 'work' } }, rawInput: 'secret' })
     assert.equal(result.kind, 'error')
     assert.ok(!result.text.includes('secret'))
