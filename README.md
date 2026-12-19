@@ -13,3 +13,9 @@ V1 原文件封存在 frozen-v1，不属于工作区，复现旧版请使用 v1.
 原始空白页对照保留在 scripts/v2-preflight.mjs。
 
 参见[设计](docs/v2-design.zh.md)与[验收计划](docs/v2-implementation-plan.zh.md)。
+
+## 本地验收
+
+- `npm run test:core` 用临时 SQLite 和可控时钟验证提交、恢复和单次汇总。
+- `npm run test:browser` 启动回环测试站，在系统 Chrome 的两个页面实际填写、发送与回收。仅接受专用临时配置与单个回环来源。测试站提供明确的请求、线程、消息、生成终态及正文块数与字符数证据，缺失或冲突时不认定完整。公式优先读取 data-math 或 TeX 注解。
+- A、B 为测试页面。其 DOM 协议和质量验证不能代表任何真实官网。
