@@ -7,16 +7,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 
-function waitForHost(host, fixture) {
+function waitForHost(host, fixture, smoke) {
   return new Promise((resolve, reject) => {
     let output = ''
-    let registered = false, ready = !fixture, url
+    let registered = false, ready = !fixture && !smoke, url
     const timeout = setTimeout(() => reject(new Error('DSH startup or plugin registration timed out')), 30000)
     function inspect(chunk) {
       output += chunk
       url ??= output.match(/http:\/\/127\.0\.0\.1:\d+\/[^\s]*\s/)?.[0]
       registered ||= output.includes('CHORUS_PLUGIN_REGISTERED')
-      ready ||= output.includes('CHORUS_FIXTURE_READY')
+      ready ||= output.includes(smoke ? 'CHORUS_SMOKE_READY' : 'CHORUS_FIXTURE_READY')
       if (url && registered && ready) {
         clearTimeout(timeout)
         resolve(url.trim())
@@ -70,10 +70,10 @@ export async function selectChorus(page, title = /^Chorus [0-9a-f]{8}$/) {
   return label
 }
 
-export async function withHost(run, fixture) {
+export async function withHost(run, fixture, smoke) {
   const directory = mkdtempSync(join(tmpdir(), 'chorus-web-'))
   try {
-    await checkHost(directory, run, fixture, false)
+    await checkHost(directory, run, fixture, false, smoke)
     if (fixture?.restart) await checkHost(directory, fixture.restart, fixture, true)
   } catch (error) {
     throw new Error((error.stack ?? error.message).replace(/https?:\/\/\S+/g, '[url]'))
@@ -82,7 +82,12 @@ export async function withHost(run, fixture) {
   }
 }
 
-async function checkHost(directory, run, fixture, restart) {
+export async function runInstalled(directory, run) {
+  try { await checkHost(directory, run, undefined, true) }
+  catch (error) { throw new Error(error.message.replace(/https?:\/\/\S+/g, '[url]')) }
+}
+
+async function checkHost(directory, run, fixture, restart, smoke) {
   const env = {
     PATH: process.env.PATH, HOME: directory, TMPDIR: directory, LANG: 'en_US.UTF-8',
     DSH_HOME: join(directory, 'dsh'), DSH_TELEMETRY_DISABLED: '1'
@@ -95,13 +100,17 @@ async function checkHost(directory, run, fixture, restart) {
   const archive = join(directory, 'package')
   const options = { cwd: directory, env }
   const plugins = fixture ? [archive, join(process.cwd(), 'tests/fixture')] : [archive]
+  if (smoke) plugins.push(join(process.cwd(), 'tests/live/driver'))
   if (!restart) for (const source of plugins) execFileSync('dsh', ['plugin', '--profile', 'web', 'add', source, '--offline', '--ignore-scripts'],
     { ...options, timeout: 30000 })
-  const host = spawn('dsh', ['web', '--no-open', '--host', '127.0.0.1', '--port', '0'], options)
+  const args = ['web']
+  if (smoke) await smoke.configure(env, directory, args)
+  const host = spawn('dsh', [...args, '--no-open', '--host', '127.0.0.1', '--port', '0'], options)
   try {
-    const url = await waitForHost(host, fixture)
+    const url = await waitForHost(host, fixture, smoke)
+    const { NODE_OPTIONS, DEEPSEEK_API_KEY, ...browserEnv } = env
     const context = await chromium.launchPersistentContext(join(directory, 'chrome'), {
-      channel: 'chrome', headless: true, env, serviceWorkers: 'block'
+      channel: 'chrome', headless: true, env: browserEnv, serviceWorkers: 'block'
     })
     try {
       const origin = new URL(url).origin
