@@ -1,0 +1,3 @@
+- insert:
+    - id: chorus-preflight
+      name: dsh-plugin-chorus-preflight
