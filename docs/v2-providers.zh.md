@@ -2,11 +2,11 @@
 
 2026-12-19，结论 **BLOCKED**。三站均有先前用户确认的专用 Chrome 登录记录，本次未打开登录窗口或复查账号。没有可核实的逐站自动提问、续问及提取许可，未实现站点连接器。没有向官网或模型发送内容。
 
-| 目标 | 许可核对依据 | 单轮 / 追问 / 回收 | 完整自动回收 | 首次成功率 / 干预 |
-| --- | --- | --- | --- | --- |
-| ChatGPT | [OpenAI 使用条款](https://openai.com/policies/terms-of-use/)限制程序化提取输出，未见本账号例外 | BLOCKED | NOT RUN | NOT RUN |
-| Claude | [Anthropic 消费者条款](https://www.anthropic.com/legal/consumer-terms)要求具备明确许可等条件，API 使用不算官网验收 | BLOCKED | NOT RUN | NOT RUN |
-| Gemini | [Google 条款](https://policies.google.com/terms?hl=en-US)涉及自动访问与机器可读限制，还须核对实际产品、账号、地区及适用指令 | BLOCKED | NOT RUN | NOT RUN |
+| 目标 | 登录状态 | 许可核对依据 | 单轮 / 追问 / 回收 | 完整自动回收 | 首次成功率 / 干预 |
+| --- | --- | --- | --- | --- | --- |
+| ChatGPT | 用户曾确认，复验 NOT RUN | [OpenAI 使用条款](https://openai.com/policies/terms-of-use/)限制程序化提取输出，未见本账号例外 | BLOCKED | NOT RUN | NOT RUN |
+| Claude | 用户曾确认，复验 NOT RUN | [Anthropic 消费者条款](https://www.anthropic.com/legal/consumer-terms)要求具备明确许可等条件，API 使用不算官网验收 | BLOCKED | NOT RUN | NOT RUN |
+| Gemini | 用户曾确认，复验 NOT RUN | [Google 条款](https://policies.google.com/terms?hl=en-US)涉及自动访问与机器可读限制，还须核对实际产品、账号、地区及适用指令 | BLOCKED | NOT RUN | NOT RUN |
 
 ## 当前可以复跑的项目
 

@@ -31,7 +31,7 @@ export interface Run {
 export function plannedBrowser(grant: ApprovedSite, run: Run, limit: number): Browser {
   if (grant.scope !== 'submit-followup-extract' || !grant.permissionReference.trim() ||
       !grant.loggedIn || !sites.includes(run.site) || grant.site !== run.site ||
-      !run.session || limit !== prompts.length || run.turns.length !== prompts.length)
+      typeof grant.browser?.execute !== 'function' || !run.session.trim() || limit !== prompts.length || run.turns.length !== prompts.length)
     throw new Error('Missing permission, login or five-call plan')
   const { site } = run
   const adapter = grant.browser
@@ -39,7 +39,7 @@ export function plannedBrowser(grant: ApprovedSite, run: Run, limit: number): Br
   const threads = new Map<number, string>()
   for (const [index, item] of plan.entries()) {
     const prompt = prompts[index]!
-    if (!item.thread || !item.turn || !item.request || item.question !== prompt.question ||
+    if (!item.thread.trim() || !item.turn.trim() || !item.request.trim() || item.question !== prompt.question ||
         (threads.has(prompt.thread) && threads.get(prompt.thread) !== item.thread))
       throw new Error('Invalid turn plan')
     threads.set(prompt.thread, item.thread)
@@ -54,7 +54,7 @@ export function plannedBrowser(grant: ApprovedSite, run: Run, limit: number): Br
       if (busy || !item || request.operation !== 'send' || request.service !== site ||
           request.thread !== item.thread || request.turn !== item.turn ||
           request.request !== item.request || request.question !== item.question ||
-          !request.attempt || !Number.isFinite(request.deadline) || Date.now() >= request.deadline)
+          !request.attempt.trim() || !Number.isFinite(request.deadline) || Date.now() >= request.deadline)
         throw new Error('Not an authorized submission')
       busy = true
       sent++
@@ -83,10 +83,11 @@ export interface Comparison {
 }
 
 export function assess(rows: Comparison[]) {
-  if (rows.length !== prompts.length) throw new Error('Five comparisons required')
+  if (rows.length < prompts.length) throw new Error('At least five comparisons required')
   let complete = 0, firstTry = 0, interventions = 0
   for (const [i, row] of rows.entries()) {
     if (row.round !== i + 1 || !Number.isSafeInteger(row.interventions) || row.interventions < 0 ||
+        (row.firstTry && (row.interventions !== 0 || !row.automatic || !row.claimedComplete)) ||
         [row.correct, row.complete, row.faithful, row.traceable, row.claimedComplete, row.automatic,
           row.firstTry, row.unauthorized].some(v => typeof v !== 'boolean'))
       throw new Error('Invalid comparison')
