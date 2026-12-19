@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { budget, hold, Ledger, initialize, context, output } from './live/ledger.mjs'
-import { singleRequest } from './live/gate.mjs'
+import { campaign, budget, hold, Ledger, initialize, context, output } from './live/ledger.mjs'
+import { singleRequest, markDispatch } from './live/gate.mjs'
 import { apply } from './live/driver/index.js'
 
 function fixture(t) {
@@ -107,4 +107,52 @@ test('fake DSH observes durable hold before dispatch, no second charge on replay
   const ledger = new Ledger(path)
   assert.equal(ledger.balance().spent, 2800)
   ledger.close()
+})
+
+test('actual and simulated dispatch require a current hold and an exclusive marker', t => {
+  const { path, dir } = fixture(t)
+  const ledger = new Ledger(path)
+  try {
+    ledger.reserve('another')
+    assert.throws(() => markDispatch(path, dir), /Missing reservation/)
+    ledger.reserve(campaign)
+    markDispatch(path, dir)
+    assert.throws(() => markDispatch(path, dir), /EEXIST/)
+    ledger.settle(campaign, { inputTokens: 1, outputTokens: 1, totalTokens: 2 })
+    assert.throws(() => markDispatch(path, dir), /Missing reservation/)
+  } finally { ledger.close() }
+})
+
+test('damaged ledger reports BLOCKED without paths, stack traces or requests', t => {
+  const { dir } = fixture(t)
+  for (const file of ['report.mjs', 'ledger.mjs', 'e2e.mjs'])
+    copyFileSync(resolve('tests/live', file), join(dir, file))
+  writeFileSync(join(dir, 'paths.mjs'),
+    'export const ledgerPath = "invalid.sqlite"; export function checkDirectory() {}')
+  writeFileSync(join(dir, 'invalid.sqlite'), 'broken', { mode: 0o600 })
+  const result = spawnSync(process.execPath, ['e2e.mjs'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /BLOCKED Shared budget unavailable/)
+  assert.doesNotMatch(result.stderr, /invalid\.sqlite|at file:|Error:/)
+})
+
+test('incomplete streams preserve holds and only log safe error categories', async t => {
+  const previous = { ...process.env }
+  t.after(() => { process.env = previous })
+  for (const [code, expected] of [['timeout', 'TIMEOUT'], [undefined, 'UNFINISHED'], ['internal context', 'UNFINISHED']]) {
+    const { path, dir } = fixture(t)
+    Object.assign(process.env, { HOME: dir, CHORUS_LEDGER: path, CHORUS_SMOKE: 'once',
+      CHORUS_LEDGER_MODULE: resolve('tests/live/ledger.mjs') })
+    let driver
+    await apply({
+      provide(_, service) { driver = service.driver },
+      llm: { async *stream() {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code } } }
+      } }
+    })
+    await assert.rejects(driver.generate({ kind: 'direct', question, history: [], materials: [] }), /Uncertain/)
+    assert.equal(readFileSync(join(dir, 'failure'), 'utf8'), expected)
+    const ledger = new Ledger(path)
+    try { assert.equal(ledger.pending(campaign), hold) } finally { ledger.close() }
+  }
 })

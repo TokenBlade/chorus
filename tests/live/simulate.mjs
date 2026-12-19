@@ -1,8 +1,6 @@
 // No network in the billing rehearsal. Feed the native DSH parser a
 // synthetic Messages stream using the same allowlist as the single live call.
-import { singleRequest } from './gate.mjs'
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { singleRequest, markDispatch } from './gate.mjs'
 
 const unsupported = () => { throw Error('Unsupported mode') }
 if (process.env.CHORUS_SMOKE !== 'once') unsupported()
@@ -18,4 +16,4 @@ globalThis.fetch = singleRequest(async () => {
   ]
   return new Response(events.map(event => 'event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n').join(''),
     { headers: { 'content-type': 'text/event-stream' } })
-}, () => writeFileSync(join(process.env.HOME, 'dispatched'), '1', { flag: 'wx' }))
+}, () => markDispatch(process.env.CHORUS_LEDGER, process.env.HOME))

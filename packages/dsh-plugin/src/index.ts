@@ -13,6 +13,7 @@ interface Host {
     }[] }): Promise<{ agent: { session: Session } }>
     get(id: string): { followup(message: ReturnType<typeof userMessage>): void } | undefined
   }
+  sessionProjectionCache: { write(session: Session): Promise<void> }
   sessionTitle: { rename(session: Session, title: string): void }
   llm: Runtime
   get(name: 'chorusServices'): (Services & { localModel?: () => boolean }) | undefined
@@ -26,7 +27,7 @@ interface Host {
   }
 }
 
-export const inject = ['commands', 'agents', 'sessionTitle', 'llm']
+export const inject = ['commands', 'agents', 'sessionTitle', 'sessionProjectionCache', 'llm']
 const success = (text: string) => ({ kind: 'success' as const, text })
 const denied = () => ({ kind: 'error' as const, text: '请核对 Chorus 会话、命令、服务和工作会话状态' })
 
@@ -59,6 +60,13 @@ export function apply(ctx: Host) {
       const id = sessions.bind(agent.session.id, work.session.id)
       const title = 'Chorus ' + id.slice(0, 8)
       ctx.sessionTitle.rename(agent.session, title)
+      // The creation checkpoint precedes the rename. A shutdown before
+      // DSH's next periodic write can otherwise leave an untitled row.
+      try {
+        await ctx.sessionProjectionCache.write(agent.session)
+      } catch {
+        return { kind: 'error', text: title + ' 已创建，标题保存未确认。请在未分组中核对，不要重复创建。' }
+      }
       return success('Open ' + title + ' under Ungrouped')
     }
   })

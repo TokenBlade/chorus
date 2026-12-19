@@ -1,3 +1,15 @@
+import { Ledger, campaign, hold } from './ledger.mjs'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export function markDispatch(path, directory) {
+  const db = new Ledger(path)
+  try {
+    if (db.pending(campaign) !== hold) throw Error('Missing reservation')
+  } finally { db.close() }
+  writeFileSync(join(directory, 'dispatched'), '1', { mode: 0o600, flag: 'wx' })
+}
+
 // Installed only in the one-use DSH test child. Never inspect HTTP headers.
 // All other fetches (including redirects, model fallback and retries) fail.
 export function singleRequest(fetchImpl, onDispatch) {

@@ -82,6 +82,11 @@ export async function withHost(run, fixture, smoke) {
   }
 }
 
+export async function runInstalled(directory, run) {
+  try { await checkHost(directory, run, undefined, true) }
+  catch (error) { throw new Error(error.message.replace(/https?:\/\/\S+/g, '[url]')) }
+}
+
 async function checkHost(directory, run, fixture, restart, smoke) {
   const env = {
     PATH: process.env.PATH, HOME: directory, TMPDIR: directory, LANG: 'en_US.UTF-8',

@@ -31,7 +31,11 @@ export async function apply(ctx) {
             if (chunk.type === 'usage') usage = chunk.usage
             if (chunk.type === 'finish') {
               finished = chunk.reason.kind === 'stop'
-              if (!finished) writeFileSync(join(process.env.HOME, 'failure'), String(chunk.reason.failure?.code ?? 'unfinished').replace(/[^A-Z_]/g, '').slice(0,40))
+              if (!finished) {
+                const code = String(chunk.reason.failure?.code ?? '').toUpperCase()
+                const safe = ['TIMEOUT', 'RATE_LIMIT', 'AUTHENTICATION', 'NETWORK', 'ABORTED']
+                writeFileSync(join(process.env.HOME, 'failure'), safe.includes(code) ? code : 'UNFINISHED')
+              }
             }
           }
           if (!finished || !text.trim() || !ledger.settle(campaign, usage)) throw Error('Uncertain result')

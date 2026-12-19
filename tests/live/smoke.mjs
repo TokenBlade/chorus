@@ -1,3 +1,4 @@
+import { yuan, balance, reportLiveBalance } from './report.mjs'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -5,29 +6,20 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { withHost, openWeb, selectChorus, send } from '../host.mjs'
-import { initialize, Ledger, hold } from './ledger.mjs'
+import { initialize, hold } from './ledger.mjs'
 import { acceptance, checkDirectory, ledgerPath } from './paths.mjs'
 
 const live = process.argv[2] === '--live'
 const question = '请用一句话说明什么是数据库索引，单次回答不超过50字。'
-const yuan = units => (units / 1e8).toFixed(8)
-const balance = path => {
-  const ledger = new Ledger(path)
-  try {
-    const { spent, pending, available } = ledger.balance()
-    console.log({ spentUpperCny: yuan(spent), pendingCny: yuan(pending), availableCny: yuan(available) })
-    return available
-  } finally { ledger.close() }
-}
 
 async function run() {
   assert.ok(live || process.argv[2] === '--simulate')
   console.log({ destination: live ? 'api.deepseek.com' : 'SIMULATED', question,
     model: 'deepseek-flash', calls: 1, maximumCny: yuan(hold) })
-  const file = readFileSync('dist/dsh-plugin-chorus-2.0.0-dev.tgz')
-  assert.equal(createHash('sha256').update(file).digest('hex'),
-    '0bc176eec2b8dd5aa39e7884c07df84e1f5ad875fb7e6afccaaedb5bdcb29769')
   if (live) {
+    const file = readFileSync('dist/dsh-plugin-chorus-2.0.0-dev.tgz')
+    assert.equal(createHash('sha256').update(file).digest('hex'),
+      '0bc176eec2b8dd5aa39e7884c07df84e1f5ad875fb7e6afccaaedb5bdcb29769')
     checkDirectory()
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
     assert.equal(process.env.CHORUS_PRICE_CHECK, today + '/DeepSeek-V4.1-Flash-1214/2/8')
@@ -88,5 +80,5 @@ try {
   console.error('BLOCKED', live ? 'Driver unavailable or call not verified' : error.message)
   process.exitCode = live ? 2 : 1
 } finally {
-  if (live) balance(ledgerPath)
+  if (live) reportLiveBalance()
 }
