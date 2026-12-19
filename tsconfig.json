@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "strict": true, "noUncheckedIndexedAccess": true,
+    "strict": true, "erasableSyntaxOnly": true, "noUncheckedIndexedAccess": true,
     "target": "ES2024", "module": "NodeNext", "types": ["node"],
     "rootDir": "packages", "outDir": "dist", "declaration": true,
     "rewriteRelativeImportExtensions": true
