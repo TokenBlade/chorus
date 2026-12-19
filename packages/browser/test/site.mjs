@@ -142,6 +142,8 @@ export async function site() {
     const parts = [...markup]
     if (input.service === 'B')
       parts[4] = '<p>公式 <math><semantics><annotation encoding="application/x-tex">x^2 + y^2</annotation></semantics></math> 结束</p>'
+    const marker = scenarios.get(input.service)?.marker
+    if (marker && /^[A-Z]+_[a-f0-9]{12}$/.test(marker)) parts.unshift('<p>' + marker + '</p>')
     res.end(JSON.stringify({ mode, ms, parts, message, previous }))
   })
   server.listen(0, '127.0.0.1')

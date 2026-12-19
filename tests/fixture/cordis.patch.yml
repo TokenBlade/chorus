@@ -1,0 +1,3 @@
+- insert:
+    - id: chorus-test
+      name: dsh-plugin-chorus-test
