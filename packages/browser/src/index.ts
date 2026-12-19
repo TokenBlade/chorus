@@ -52,8 +52,11 @@ export class LocalChrome implements Browser {
   }
 
   async close() {
-    await this.context.close()
-    await rm(this.directory, { recursive: true, force: true, maxRetries: 3 })
+    try {
+      await this.context.close()
+    } finally {
+      await rm(this.directory, { recursive: true, force: true, maxRetries: 3 })
+    }
   }
 
   async closeTab(thread: string) {
@@ -89,7 +92,8 @@ export class LocalChrome implements Browser {
         await page.locator(layout.input).fill(question, { timeout: remaining() })
         await page.locator(layout.send).click({ timeout: remaining() })
       }
-      if (!page || page.isClosed() || page.url() !== url) return failed('unavailable')
+      if (page?.isClosed()) return failed('closed')
+      if (!page || page.url() !== url) return failed('unavailable')
       const row = page.locator(`${layout.row}[data-request="${request.request}"]`)
       await row.waitFor({ timeout: remaining() })
       let continued = false
@@ -103,10 +107,12 @@ export class LocalChrome implements Browser {
         const state = await row.getAttribute('data-state', { timeout: remaining() })
         if (state === 'input') {
           const button = row.locator('button[data-action="continue"]')
-          if (continued || await button.count() !== 1 || await button.innerText({ timeout: remaining() }) !== 'Continue generating')
+          if (continued || await row.locator('button').count() !== 1 ||
+              await button.count() !== 1 || await button.innerText({ timeout: remaining() }) !== 'Continue generating')
             return failed('needs-user', true)
           continued = true
           await button.click({ timeout: remaining() })
+          await button.waitFor({ state: 'detached', timeout: remaining() })
         } else if (state === 'done') {
           const target = row.locator(layout.reply)
           const message = await row.getAttribute('data-message', { timeout: remaining() })
@@ -127,6 +133,7 @@ export class LocalChrome implements Browser {
               proof.owner !== thread || proof.service !== service || proof.question !== question || page.url() !== url)
             return failed('identity')
           const complete = proof.state === 'done' && first.body === final.body &&
+            proof.count > 0 && proof.chars > 0 &&
             final.blocks === proof.count && final.chars === proof.chars && !!final.body.trim()
           return { received: 'yes', generated: 'yes', collected: complete ? 'yes' : 'no',
             reason: complete ? undefined : 'incomplete', recoverable: !complete,

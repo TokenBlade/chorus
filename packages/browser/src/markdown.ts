@@ -4,8 +4,8 @@ export function extract(root: Element) {
   function inline(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
     if (!(node instanceof Element)) throw new Error('Unknown node')
-    const tex = node.getAttribute('data-math') ??
-      node.querySelector('annotation[encoding="application/x-tex"]')?.textContent
+    const tex = node.getAttribute('data-math') ?? (node.localName === 'math'
+      ? node.querySelector('annotation[encoding="application/x-tex"]')?.textContent : null)
     if (tex) return '$' + tex + '$'
     const content = () => Array.from(node.childNodes, inline).join('')
     switch (node.tagName.toLowerCase()) {
@@ -20,6 +20,8 @@ export function extract(root: Element) {
       default: throw new Error('Unknown inline')
     }
   }
+  if (Array.from(root.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()))
+    throw new Error('Unwrapped text')
   const blocks = Array.from(root.children, element => {
     if (element instanceof HTMLPreElement) {
       const code = element.querySelector('code')

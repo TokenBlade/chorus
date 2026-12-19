@@ -16,7 +16,7 @@ test('Chrome paired chat pages', { timeout: 60000 }, async t => {
   const chrome = await LocalChrome.open(server.origin).catch(async e => { await server.close(); throw e })
   const targets = ['A', 'B'].map(service => ({ service, thread: randomUUID() }))
   try {
-    for (const mode of ['normal','stream','shrink','short','repeat','old','wrong','closed','timeout','semantic','continue']) {
+    for (const mode of ['normal','stream','shrink','short','repeat','old','wrong','closed','timeout','semantic','mixed','missing','continue']) {
       await t.test(mode, async () => {
         const turn = randomUUID()
         const question = ['repeat', 'old'].includes(mode) ? '同一个问题' : '合成问题 ' + mode
@@ -35,7 +35,7 @@ test('Chrome paired chat pages', { timeout: 60000 }, async t => {
         const current = server.submissions.slice(start)
         assert.equal(current.length, 2)
         const failure = { wrong: 'identity', closed: 'closed', timeout: 'deadline',
-          semantic: 'needs-user', shrink: 'incomplete', short: 'incomplete' }[mode]
+          semantic: 'needs-user', mixed: 'needs-user', missing: 'incomplete', shrink: 'incomplete', short: 'incomplete' }[mode]
         for (const [index, r] of requests.entries()) {
           const sent = current.find(x => x.service === r.service)
           assert.equal(sent.request, r.request)
@@ -46,6 +46,8 @@ test('Chrome paired chat pages', { timeout: 60000 }, async t => {
           const result = results[index]
           assert.equal(result.reason, failure)
           if (failure) {
+            if (mode !== 'closed') assert.equal(result.received, mode === 'wrong' ? 'unknown' : 'yes')
+            if (failure === 'incomplete') assert.equal(result.recoverable, true)
             assert.notEqual(result.collected, 'yes')
             assert.notEqual(result.answer?.quality, 'complete')
             if (mode === 'shrink' || mode === 'short') {
@@ -67,7 +69,7 @@ test('Chrome paired chat pages', { timeout: 60000 }, async t => {
         assert.equal(server.submissions.length, start + 2)
       })
     }
-    assert.equal(server.submissions.length, 22)
+    assert.equal(server.submissions.length, 26)
     assert.equal(server.actions.length, 2)
   } finally {
     try { await chrome.close() } finally { await server.close() }

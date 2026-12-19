@@ -7,7 +7,7 @@ export const expected = [
   '```js\nif (ok) {\n    run()\n}\n```',
   '| 列 | 值 |\n| --- | --- |\n| 键 | 42 |',
   '[说明](https://example.invalid/index)',
-  '$x^2 + y^2$',
+  '公式 $x^2 + y^2$ 结束',
   'END-完整'
 ].join('\n\n')
 
@@ -16,7 +16,7 @@ const markup = [
   '<pre><code class="language-js">if (ok) {\n    run()\n}</code></pre>',
   '<table><thead><tr><th>列</th><th>值</th></tr></thead><tbody><tr><td>键</td><td>42</td></tr></tbody></table>',
   '<p><a href="https://example.invalid/index">说明</a></p>',
-  '<p><span data-math="x^2 + y^2">visual preview</span></p>',
+  '<p>公式 <span data-math="x^2 + y^2">visual preview</span> 结束</p>',
   '<p>END-完整</p>'
 ]
 
@@ -51,7 +51,13 @@ function render({ service, thread, request }) {
     const question = a ? main.querySelector('textarea').value : main.querySelector('[contenteditable]').innerText
     const result = await fetch('/submit',{ method:'POST', body:JSON.stringify({service,thread,request,question}) })
     const { mode, ms, parts, message, previous } = await result.json()
-    if (previous) paint(mount(previous.request, previous.question, previous.message), parts, 'done')
+    if (previous) {
+      const older = mount(previous.request, previous.question, previous.message)
+      const oldParts = mode === 'old' ? ['<p>旧答-STALE</p>'] : parts
+      paint(older, oldParts, 'done')
+      older.dataset.blocks = oldParts.length
+      older.dataset.chars = older.querySelector(a ? '.reply' : 'output').textContent.length
+    }
     const row = mount(request, question, message)
     const original = document.createElement('div')
     original.innerHTML = parts.join('')
@@ -60,10 +66,12 @@ function render({ service, thread, request }) {
     paint(row, parts.slice(0,1), 'writing')
     if (mode === 'wrong') row.dataset.thread = 'wrong-thread'
     if (mode === 'timeout' || mode === 'closed') return
-    if (mode === 'semantic' || mode === 'continue') {
+    if (mode === 'missing') row.removeAttribute('data-chars')
+    if (mode === 'semantic' || mode === 'continue' || mode === 'mixed') {
+      if (mode === 'mixed') row.insertAdjacentHTML('beforeend', '<button>Choose a plan</button>')
       const button = document.createElement('button')
-      button.dataset.action = mode
-      button.innerText = mode === 'continue' ? 'Continue generating' : 'Choose a plan'
+      button.dataset.action = mode === 'mixed' ? 'continue' : mode
+      button.innerText = button.dataset.action === 'continue' ? 'Continue generating' : 'Choose a plan'
       row.append(button)
       row.dataset.state = 'input'
       await new Promise(resolve => button.onclick = async () => {
@@ -123,6 +131,7 @@ export async function site() {
     try { input = JSON.parse(raw) } catch { return res.writeHead(400).end() }
     if (url.pathname === '/action') {
       actions.push(input)
+      await new Promise(resolve => setTimeout(resolve, 150))
       return res.end()
     }
     if (url.pathname !== '/submit') return res.writeHead(404).end()
@@ -132,7 +141,7 @@ export async function site() {
     submissions.push({ ...input, message, at: Date.now() })
     const parts = [...markup]
     if (input.service === 'B')
-      parts[4] = '<p><math><semantics><annotation encoding="application/x-tex">x^2 + y^2</annotation></semantics></math></p>'
+      parts[4] = '<p>公式 <math><semantics><annotation encoding="application/x-tex">x^2 + y^2</annotation></semantics></math> 结束</p>'
     res.end(JSON.stringify({ mode, ms, parts, message, previous }))
   })
   server.listen(0, '127.0.0.1')
