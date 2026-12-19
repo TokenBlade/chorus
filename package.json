@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc && node scripts/pack.mjs",
     "test:host": "node --test tests/host.test.mjs",
+    "test:core": "node --test packages/core/test/*.test.mjs",
     "test": "npm run build && node scripts/test.mjs"
   },
   "devDependencies": {
