@@ -11,6 +11,9 @@
     "test:core": "node --test packages/core/test/*.test.mjs",
     "test:browser": "node --test packages/browser/test/*.test.mjs",
     "test:e2e": "node --test tests/e2e.test.mjs",
+    "test:budget": "node --test tests/budget.test.mjs && node tests/live/smoke.mjs --simulate",
+    "test:live:driver": "node tests/live/smoke.mjs --live",
+    "test:live:e2e": "node tests/live/e2e.mjs",
     "test": "npm run build && node scripts/test.mjs"
   },
   "devDependencies": {
