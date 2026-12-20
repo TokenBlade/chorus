@@ -1,4 +1,4 @@
-// Installed only by tests/e2e.test.mjs in a disposable DSH. No account configuration.
+// Installed only by the E2E tests in a disposable DSH. No account configuration.
 import { randomUUID } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,13 +7,18 @@ import { pathToFileURL } from 'node:url'
 
 export const inject = ['commands', 'llm']
 export async function apply(ctx) {
-  const { LocalChrome } = await import(pathToFileURL(process.env.TEST_BROWSER_MODULE))
-  const browser = await LocalChrome.open(process.env.TEST_SITE)
+  const engine = await import(pathToFileURL(process.env.TEST_BROWSER_MODULE))
+  const origins = process.env.TEST_ORIGINS && JSON.parse(process.env.TEST_ORIGINS)
+  const browser = origins
+    ? await engine.openReplay(origins, join(process.env.HOME, 'replay-chrome'))
+    : await engine.LocalChrome.open(process.env.TEST_SITE)
   ctx.on('dispose', () => browser.close())
   const provider = 'chorus-local'
   const info = { provider, id: 'mock', name: 'Local model' }
   const trace = (event, data) => {
-    const markers = JSON.stringify(data).match(/\b(?:WORK|SECOND|QUESTION|SOURCEA|SOURCEB|SUMMARY|DIRECT|EXPLAIN)_[a-f0-9]{12}\b/g) ?? []
+    // An escaped newline ends with a word character, hiding markers at paragraph starts.
+    const text = JSON.stringify(data).replaceAll('\\n', ' ')
+    const markers = text.match(/\b(?:WORK|SECOND|QUESTION|SOURCE[ABC]|SUMMARY|DIRECT|EXPLAIN)_[a-f0-9]{12}\b/g) ?? []
     appendFileSync(join(process.env.HOME, 'events.jsonl'),
       JSON.stringify({ event, markers, at: Date.now() }) + '\n')
   }
@@ -39,7 +44,11 @@ export async function apply(ctx) {
         const input = JSON.parse(options.messages[0].content[0].text)
         if (options.tools?.length || options.sessionId || options.messages.length !== 1) throw Error('Isolation failure')
         text = (input.kind === 'summary' ? 'SUMMARY_' : 'DIRECT_') + id
-        if (input.kind === 'summary') await gate.promise
+        if (input.kind === 'summary') {
+          if (origins) {
+            for (const { service, body } of input.materials) trace('material-' + service, body)
+          } else await gate.promise
+        }
       } else if (options.purpose) {
         text = 'Local work'
       } else {
@@ -58,7 +67,7 @@ export async function apply(ctx) {
     }
   })
   ctx.provide('chorusServices', {
-    browser, allowed: ['A', 'B'], localModel: () => enabled,
+    browser, allowed: origins ? Object.keys(origins) : ['A', 'B'], localModel: () => enabled,
     clock: {
       now: Date.now,
       after(ms, fn) {

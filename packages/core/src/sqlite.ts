@@ -98,7 +98,13 @@ export class SQLiteStore implements Store {
     return this.transaction(() => {
       const { turn, thread, attempt } = request
       const count = this.db.prepare('SELECT count(*) AS n FROM attempts WHERE turn=? AND thread=?').get(turn, thread)
-      const record: Attempt = { ...request, started: at, number: Number(count!.n) + 1,
+      // A missing browser journal must not silently turn a follow-up into a
+      // new conversation. Only definite non-deliveries can be skipped.
+      const prior = this.db.prepare(`SELECT json_extract(data,'$.request') AS id FROM attempts
+        WHERE thread=? AND turn<>? AND json_extract(data,'$.received')<>'no'
+        ORDER BY rowid DESC LIMIT 1`).get(thread, turn)
+      const record: Attempt = { ...request, ...(prior ? { previousRequest: String(prior.id) } : {}),
+        started: at, number: Number(count!.n) + 1,
         received: 'unknown', generated: 'unknown', collected: 'unknown' }
       this.db.prepare('INSERT INTO attempts VALUES (?,?,?,?,?)')
         .run(attempt, turn, thread, record.number, JSON.stringify(record))

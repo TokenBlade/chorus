@@ -8,6 +8,7 @@ export interface Target {
   request: string
 }
 export interface Request extends Target {
+  previousRequest?: string
   turn: string
   question: string
   deadline: number
@@ -29,7 +30,7 @@ export interface Evidence {
   }
 }
 export interface Browser {
-  execute(request: Readonly<Request>): Promise<Evidence>
+  execute(request: Readonly<Request>, canSend?: () => boolean): Promise<Evidence>
 }
 export interface Driver {
   readonly model: string

@@ -116,6 +116,7 @@ export class Chorus {
       const request: Request = { ...target, turn: turn.id, question: turn.question,
         operation, attempt: randomUUID(), deadline: turn.deadline }
       const attempt = this.store.start(request, this.clock.now())
+      if (attempt.previousRequest) request.previousRequest = attempt.previousRequest
       if (this.clock.now() >= turn.deadline) {
         this.store.finish(attempt, { received: 'unknown', generated: 'unknown',
           collected: 'no', reason: 'deadline' }, this.clock.now())
@@ -123,7 +124,8 @@ export class Chorus {
       }
       let state: Evidence
       try {
-        state = checked(request, await this.browser.execute(Object.freeze(request)))
+        state = checked(request, await this.browser.execute(Object.freeze(request),
+          () => !stopped() && this.clock.now() < turn.deadline && !this.store.read(turn.id).output))
       } catch {
         state = { received: 'unknown', generated: 'unknown', collected: 'unknown',
           recoverable: true, reason: 'disconnected' }

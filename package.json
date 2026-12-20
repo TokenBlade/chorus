@@ -10,7 +10,11 @@
     "test:host": "node --test tests/host.test.mjs",
     "test:core": "node --test packages/core/test/*.test.mjs",
     "test:browser": "node --test packages/browser/test/*.test.mjs",
+    "test:providers": "npm run build && node --test packages/browser/test/replay.test.mjs tests/provider-e2e.test.mjs",
+    "personal:check": "node scripts/personal-check.mjs",
+    "personal": "npm run build && node scripts/personal.mjs",
     "test:e2e": "node --test tests/e2e.test.mjs",
+    "test:live:providers": "node tests/live/providers.mjs",
     "test": "npm run build && node scripts/test.mjs"
   },
   "devDependencies": {

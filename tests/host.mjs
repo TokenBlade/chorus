@@ -43,7 +43,10 @@ export async function openWeb(context, url, first = true) {
   const dismiss = page.getByRole('dialog').getByRole('button', {
     name: /^(关闭|Close|稍后配置|Set up later)$/i
   }).first()
-  if (await dismiss.waitFor({ timeout: 1200 }).then(() => true, () => false)) await dismiss.click()
+  // The optional model setup dialog can arrive after the first command
+  // when multiple Chrome processes start together.
+  if (await dismiss.waitFor({ timeout: 1800 }).then(() => true, () => false)) await dismiss.click()
+  await page.addLocatorHandler(dismiss, async button => { await button.click() })
   return page
 }
 
@@ -88,8 +91,9 @@ async function checkHost(directory, run, fixture, restart) {
     DSH_HOME: join(directory, 'dsh'), DSH_TELEMETRY_DISABLED: '1'
   }
   if (fixture) Object.assign(env, {
-    TEST_BROWSER_MODULE: join(process.cwd(), 'dist/browser/src/index.js'),
-    TEST_SITE: fixture.origin, TEST_MARKER: fixture.marker
+    TEST_BROWSER_MODULE: join(process.cwd(), 'dist/browser/src', fixture.origins ? 'replay.js' : 'index.js'),
+    TEST_MARKER: fixture.marker,
+    ...(fixture.origins ? { TEST_ORIGINS: JSON.stringify(fixture.origins) } : { TEST_SITE: fixture.origin })
   })
   if (!restart) execFileSync('tar', ['-xf', join(process.cwd(), 'dist/dsh-plugin-chorus-2.0.0-dev.tgz')], { cwd: directory })
   const archive = join(directory, 'package')

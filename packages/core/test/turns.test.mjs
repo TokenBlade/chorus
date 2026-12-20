@@ -75,6 +75,7 @@ test('parallel services, serialized thread, direct history and no recipient expa
   gate.resolve()
   await Promise.all([first.done, second.done])
   assert.equal(requests[2].thread, requests[0].thread)
+  assert.equal(requests[2].previousRequest, requests[0].request)
   assert.notEqual(requests[2].request, requests[0].request)
   await c.direct(session, 'explain').done
   assert.equal(requests.length, 3)
