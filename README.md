@@ -14,11 +14,27 @@ V1 原文件封存在 frozen-v1，不属于工作区，复现旧版请使用 v1.
 
 参见[设计](docs/v2-design.zh.md)与[验收计划](docs/v2-implementation-plan.zh.md)。
 
+## 个人原型（macOS）
+
+沿用最初登录过三站的 Chorus 专用 Chrome。已登录时不要重新运行初始化脚本，也不要清除配置。退出正占用这份配置的专用 Chrome 实例后，在仓库执行
+
+```sh
+npm run personal -- Claude,Gemini 10
+```
+
+这会在本机安装并启动隔离的 DSH 和一个可见的专用 Chrome。10 是本次启动所有站点合计的发送尝试上限，最多可设 30，失败也会占用一次。可选站点仅有 ChatGPT、Claude、Gemini。启动时不会自动提问。若要单独检查首页账号和输入控件，可在启动前运行 `npm run personal:check`，检查会打开并关闭同一份配置。
+
+1. 在日常浏览器打开终端显示的本机 DSH 链接，输入 `/chorus`，再从「未分组」打开新会话。
+2. 在新会话输入 `/cho record Claude,Gemini 用一句话解释数据库索引`。用 `/cho show 1` 看进度，`/cho read 1 Claude` 看原答，`/cho sources 1` 查来源。续问可以只选一家。
+3. 退出前保存草稿。按 Ctrl+C 关闭该原型，重启会沿用配置与本地记录。若网站要求重新验证，由本人在专用 Chrome 完成。遇到拒绝访问、验证码或归属不明时停止，不自动重发。
+
+当前个人入口支持官网收发和记录，未启用驱动模型汇总或 API 回退。网页自动化可能受到各站条款限制，个人原型不代表获准对外发布。实测情况见 [M4 记录](docs/v2-providers.zh.md)。
+
 ## 本地验收
 
 - `npm run test:core` 用临时 SQLite 和可控时钟验证提交、恢复和单次汇总。
 - `npm run test:browser` 运行浏览器与回收测试。M2 的 A、B 页面显式提供请求、线程、终态和正文计数，M4 在另外三个独立的本地站点验证从可见消息和控件判断归属的流程。
-- `npm run test:providers` 单独复验方案 A 的三种页面结构、五轮清单、重启续聊和 DSH 集成。使用系统 Chrome、临时 DSH、合成页面和本地汇总替身。详见 [M4 验收记录](docs/v2-providers.zh.md)。尚未启用真实官网。
+- `npm run test:providers` 单独复验方案 A 的三种页面结构、五轮清单、重启续聊和 DSH 集成。使用系统 Chrome、临时 DSH、合成页面和本地汇总替身。详见 [M4 验收记录](docs/v2-providers.zh.md)。
 - A、B 为测试页面。其 DOM 协议和质量验证不能代表任何真实官网。
 
 ## DSH 中的独立会话

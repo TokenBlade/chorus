@@ -47,12 +47,16 @@ function hasPrefix(ids: string[], prefix: string[]) {
   return prefix.every((id, i) => id === ids[i])
 }
 
+export type View = ReturnType<typeof snapshot>
+export type Reader = (page: Page, capture: boolean) => Promise<View & { part?: ReturnType<typeof extract> }>
+
 type Endpoint = {
   service: string
   origin: string
   layout: Layout
   open: () => Promise<Page>
   checkAccount?: (page: Page) => Promise<boolean>
+  read?: Reader
 }
 
 export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
@@ -61,6 +65,7 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
   const active = new Set<string>()
   const home = origin + layout.home
   const prefix = origin + layout.thread
+  const read = (page: Page) => endpoint.read ? endpoint.read(page, false) : page.evaluate(snapshot, layout)
   const isThread = (url: string) => url.startsWith(prefix) && /^[a-zA-Z0-9_-]+$/.test(url.slice(prefix.length))
 
   async function observe(page: Page, r: Request, receipt: Receipt): Promise<Evidence> {
@@ -68,7 +73,7 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
     let peak = 0
     for (;;) {
       remaining(r)
-      const view = await page.evaluate(snapshot, layout)
+      const view = await read(page)
       if (view.blocked) return failure('needs-user', receipt)
       if (receipt.url ? view.url !== receipt.url : view.url !== home && !isThread(view.url))
         return failure('wrong-thread', receipt)
@@ -80,9 +85,12 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
           (receipt.message && receipt.message !== view.ids[n+1]))
         return failure('identity', receipt)
       if (count && isThread(view.url)) {
-        if (!receipt.user || (!receipt.message && count === 2)) {
+        // On a website without stable message IDs the final identity includes
+        // the text. Never bind a growing fragment to the permanent receipt.
+        const final = !endpoint.read || (view.done && !view.busy)
+        if (!receipt.user || (!receipt.message && count === 2 && final)) {
           receipt.user = view.ids[n]
-          receipt.message = view.ids[n+1]
+          if (final) receipt.message = view.ids[n+1]
           receipt.url = view.url
           journal.save(receipt)
         }
@@ -93,10 +101,18 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
         let part
         try {
           // Pin extraction to the observed message even if the list re-renders.
-          const row = page.locator(layout.root).locator(layout.assistant).nth(n / 2)
-          part = await row.locator(layout.body).evaluate(extract, {
-            row: layout.assistant, attribute: layout.messageAttribute, id: receipt.message, url: view.url
-          }, { timeout: Math.min(3000, remaining(r)) })
+          if (endpoint.read) {
+            const { part: captured, ...revision } = await endpoint.read(page, true)
+            if (JSON.stringify(view) !== JSON.stringify(revision)) return failure('redraw', receipt, true, true)
+            if (!captured) return failure('format', receipt, true, true)
+            part = captured
+          } else {
+            const row = page.locator(layout.root).locator(layout.assistant).nth(n / 2)
+            part = await row.locator(layout.body).evaluate(extract, {
+              row: layout.assistant, attribute: layout.messageAttribute, id: receipt.message, url: view.url
+            }, { timeout: Math.min(3000, remaining(r)) })
+          }
+          remaining(r)
         } catch (err) {
           if (timedOut(err, r)) throw err
           return failure('format', receipt, true, true)
@@ -105,7 +121,8 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
           return failure('incomplete', receipt, true, true)
         if (candidate && candidate.body === part.body && candidate.blocks === part.blocks &&
             candidate.chars === part.chars) {
-          const check = await page.evaluate(snapshot, layout)
+          const check = await read(page)
+          remaining(r)
           if (JSON.stringify(check) !== JSON.stringify(view)) return failure('redraw', receipt, true, true)
           receipt.complete = true
           journal.save(receipt)
@@ -115,7 +132,8 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
         }
         candidate = part
       } else candidate = undefined
-      await delay(Math.min(candidate ? 180 : 60, remaining(r)))
+      const wait = endpoint.read ? (candidate ? 900 : 350) : (candidate ? 180 : 60)
+      await delay(Math.min(wait, remaining(r)))
     }
   }
 
@@ -147,14 +165,18 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
           if (receipt && !receipt.url) return failure('unresolved-thread', receipt)
           page = await endpoint.open()
           pages.set(thread, page)
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: remaining(r) })
+          const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: remaining(r) })
+          if (response && !response.ok()) {
+            pages.delete(thread)
+            return failure('http-' + response.status(), receipt)
+          }
         }
         if (endpoint.checkAccount && !await endpoint.checkAccount(page)) return failure('needs-user', receipt)
         if (receipt) {
           if (r.operation === 'collect') await delay(Math.min(160, remaining(r)))
           return await observe(page, r, receipt)
         }
-        const before = await page.evaluate(snapshot, layout)
+        const before = await read(page)
         if (before.blocked) return failure('needs-user')
         if (before.url !== url || before.invalid || before.busy ||
             (prior ? before.ids.length !== prior.baseline.length + 2 ||
@@ -163,19 +185,25 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
           return failure('wrong-thread')
         const input = page.locator(layout.input)
         const send = page.locator(layout.send)
-        if (await input.count() !== 1 || await send.count() !== 1) return failure('ambiguous-controls')
+        if (await input.count() !== 1 || (!endpoint.read && await send.count() !== 1))
+          return failure('ambiguous-controls')
         if (await input.evaluate(el => (el instanceof HTMLTextAreaElement ? el.value : el.textContent).trim(),
           undefined, { timeout: remaining(r) }))
           return failure('existing-draft')
         if (!canSend()) return failure('frozen')
         draft = { page, url }
         await input.fill(r.question, { timeout: remaining(r) })
+        if (endpoint.read) {
+          // Some composers replace the microphone with Send after the first input.
+          await send.first().waitFor({ state: 'visible', timeout: Math.min(5000, remaining(r)) })
+          if (await send.count() !== 1) return failure('ambiguous-controls')
+        }
         await send.click({ trial: true, timeout: remaining(r) })
         if (endpoint.checkAccount && !await endpoint.checkAccount(page)) return failure('needs-user')
         const filled = await input.evaluate(el => el instanceof HTMLTextAreaElement ? el.value : (el as HTMLElement).innerText,
           undefined, { timeout: remaining(r) })
         if (filled !== r.question) return failure('draft-mismatch')
-        const ready = await page.evaluate(snapshot, layout)
+        const ready = await read(page)
         if (JSON.stringify(before) !== JSON.stringify(ready)) return failure('page-changed')
         if (!canSend()) return failure('frozen')
         remaining(r)
