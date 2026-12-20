@@ -53,6 +53,19 @@ test('manual review requires correct attribution, four automatic completions and
   assert.equal(assess(rows).status, 'FAIL')
 })
 
+test('two read-only recovery attempts stay bound to a single authorized submission', async () => {
+  const { grant, run, calls, requests } = fixture()
+  const scoped = plannedBrowser(grant, run, 5)
+  await assert.rejects(scoped.execute(requests[0]), /offline/)
+  const read = { ...requests[0], operation: 'collect', attempt: 'read' }
+  await assert.rejects(scoped.execute({ ...read, deadline: read.deadline + 1 }), /authorized/)
+  await assert.rejects(scoped.execute({ ...read, thread: 'wrong' }), /authorized/)
+  await assert.rejects(scoped.execute(read), /offline/)
+  await assert.rejects(scoped.execute({ ...read, attempt: 'read2' }), /offline/)
+  await assert.rejects(scoped.execute({ ...read, attempt: 'read3' }), /authorized/)
+  assert.deepEqual(calls.map(r => r.operation), ['send', 'collect', 'collect'])
+})
+
 test('live command blocks all sites even with switches, without approved connectors', () => {
   for (const env of [{}, { CHORUS_LIVE_PROVIDERS: '1', CHORUS_TARGETS: sites.join(','), CHORUS_MAX_CALLS: '15' }]) {
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../../tests/live/providers.mjs', import.meta.url))], { env, encoding: 'utf8' })
