@@ -32,6 +32,10 @@ export class Journal {
       CREATE INDEX IF NOT EXISTS receipt_thread ON receipts(thread);`)
   }
 
+  has(request: string) {
+    return !!this.db.prepare('SELECT 1 FROM receipts WHERE request=?').get(request)
+  }
+
   latest(thread: string): Receipt | undefined {
     const row = this.db.prepare('SELECT data FROM receipts WHERE thread=? ORDER BY rowid DESC LIMIT 1').get(thread)
     return row && JSON.parse(String(row.data))

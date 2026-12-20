@@ -2,7 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { assess, plannedBrowser, prompts, sites } from '../src/acceptance.ts'
+import { SQLiteStore } from '../../core/src/index.ts'
+import { assess, plannedBrowser, prompts, runFive, sites } from '../src/acceptance.ts'
 
 function fixture() {
   const calls = []
@@ -64,6 +65,27 @@ test('two read-only recovery attempts stay bound to a single authorized submissi
   await assert.rejects(scoped.execute({ ...read, attempt: 'read2' }), /offline/)
   await assert.rejects(scoped.execute({ ...read, attempt: 'read3' }), /authorized/)
   assert.deepEqual(calls.map(r => r.operation), ['send', 'collect', 'collect'])
+})
+
+test('five-round campaign continues after verified receipt but stops on unresolved uncertainty', async t => {
+  const store = new SQLiteStore(':memory:')
+  t.after(() => store.close())
+  for (const recovers of [true, false]) {
+    const { grant, calls } = fixture()
+    grant.browser.execute = async r => {
+      calls.push(r)
+      if (calls.length === 1 || !recovers) return { received: 'unknown', generated: 'unknown',
+        collected: 'no', reason: 'disconnected', recoverable: true }
+      return { received: 'yes', generated: 'yes', collected: 'yes', answer: {
+        service: r.service, thread: r.thread, request: r.request, message: r.turn,
+        body: 'ok', quality: 'complete' } }
+    }
+    const rounds = await runFive([grant], store, 5)
+    assert.equal(rounds.length, recovers ? 5 : 1)
+    assert.deepEqual(calls.map(c => c.operation), recovers ?
+      ['send', 'verify', 'send', 'send', 'send', 'send'] : ['send', 'verify', 'verify'])
+    assert.equal(calls[0].request, calls[1].request)
+  }
 })
 
 test('live command blocks all sites even with switches, without approved connectors', () => {

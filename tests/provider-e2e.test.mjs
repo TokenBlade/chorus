@@ -24,11 +24,15 @@ async function withReplay(t, run) {
       .split('\n').map(line => JSON.parse(line)).filter(row => !name || row.event === name)
     const store = new SQLiteStore(join(directory, 'dsh', 'chorus-v2', 'records.sqlite'))
     try {
-      async function submit(ordinal, command) {
+      async function queue(ordinal, command) {
         await send(page, '/cho ' + command)
         const receipt = await page.getByText('Queued #' + ordinal + ' · ').first().innerText()
         const id = receipt.match(/Queued #\d+ · ([0-9a-f-]{36})/)?.[1]
         assert.ok(id, 'Missing turn ID in the DSH receipt')
+        return id
+      }
+      async function submit(ordinal, command) {
+        const id = await queue(ordinal, command)
         // A show command before the freeze can also display "record".
         return t.waitFor(() => {
           const turn = store.read(id)
@@ -37,7 +41,7 @@ async function withReplay(t, run) {
           return turn
         }, { timeout: 20000, interval: 100 })
       }
-      await run({ page, server, events, submit, marker })
+      await run({ page, server, events, submit, marker, queue, store })
     } finally {
       store.close()
     }
@@ -96,6 +100,33 @@ test('DSH Web summarizes three loopback replies and records a Gemini-only follow
     assert.equal(last.question, followUp)
     assert.equal(last.thread, previous.thread)
     assert.deepEqual(events(), beforeRecord)
+  })
+})
+
+test('DSH Web freezes on demand and archives late Gemini without changing the summary', async t => {
+  await withReplay(t, async ({ page, server, events, marker, queue, store }) => {
+    const fast = 'SOURCEA_' + marker
+    const late = 'SOURCEC_' + marker
+    server.scenarios.set('ChatGPT', { marker: fast })
+    server.scenarios.set('Gemini', { marker: late, ms: 5000 })
+    const id = await queue(1, 'ask ChatGPT,Gemini QUESTION_' + marker)
+    const wait = check => t.waitFor(() => {
+      const turn = store.read(id)
+      assert.ok(check(turn))
+      return turn
+    }, { timeout: 15000, interval: 100 })
+    await wait(turn => server.submissions.length === 2 && turn.replies.some(r => r.service === 'ChatGPT'))
+    await send(page, '/cho now 1')
+    const frozen = await wait(turn => turn.output?.status === 'done')
+    assert.equal(frozen.output.trigger, 'manual')
+    assert.deepEqual(frozen.output.selected, [frozen.replies.find(r => r.service === 'ChatGPT').id])
+    const final = await wait(turn => turn.replies.length === 2)
+    assert.ok(final.replies.find(r => r.service === 'Gemini').body.includes(late))
+    assert.deepEqual(final.output, frozen.output)
+    assert.equal(events('chorus').length, 1)
+    assert.deepEqual(events('material-ChatGPT').map(e => e.markers), [[fast]])
+    assert.deepEqual(events('material-Gemini'), [])
+    assert.equal(server.submissions.length, 2)
   })
 })
 

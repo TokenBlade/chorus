@@ -38,6 +38,11 @@ function remaining(r: Request) {
   return ms
 }
 
+function timedOut(err: unknown, r: Request) {
+  return Date.now() >= r.deadline ||
+    (err instanceof Error && (err.name === 'TimeoutError' || err.message === 'Deadline'))
+}
+
 function hasPrefix(ids: string[], prefix: string[]) {
   return prefix.every((id, i) => id === ids[i])
 }
@@ -91,8 +96,9 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
           const row = page.locator(layout.root).locator(layout.assistant).nth(n / 2)
           part = await row.locator(layout.body).evaluate(extract, {
             row: layout.assistant, attribute: layout.messageAttribute, id: receipt.message, url: view.url
-          }, { timeout: remaining(r) })
-        } catch {
+          }, { timeout: Math.min(3000, remaining(r)) })
+        } catch (err) {
+          if (timedOut(err, r)) throw err
           return failure('format', receipt, true, true)
         }
         if (!part.body.trim() || part.chars !== view.size || !part.blocks)
@@ -121,11 +127,13 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
       if (active.has(thread)) return failure('busy')
       active.add(thread)
       let receipt: Receipt | undefined
+      let draft: { page: Page, url: string } | undefined
       try {
         remaining(r)
         const prior = journal.latest(thread)
         if (r.operation === 'send') {
           if (prior?.request === r.request) return failure('duplicate', prior)
+          if (journal.has(r.request)) return failure('duplicate')
           if (r.previousRequest && prior?.request !== r.previousRequest) return failure('missing-history')
           if (prior && !prior.complete) return failure('unresolved-thread')
         } else {
@@ -160,6 +168,7 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
           undefined, { timeout: remaining(r) }))
           return failure('existing-draft')
         if (!canSend()) return failure('frozen')
+        draft = { page, url }
         await input.fill(r.question, { timeout: remaining(r) })
         await send.click({ trial: true, timeout: remaining(r) })
         if (endpoint.checkAccount && !await endpoint.checkAccount(page)) return failure('needs-user')
@@ -168,12 +177,7 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
         if (filled !== r.question) return failure('draft-mismatch')
         const ready = await page.evaluate(snapshot, layout)
         if (JSON.stringify(before) !== JSON.stringify(ready)) return failure('page-changed')
-        if (!canSend()) {
-          // Leave any edited draft alone. The next turn will reopen the
-          // verified URL instead of submitting the abandoned text.
-          pages.delete(thread)
-          return failure('frozen')
-        }
+        if (!canSend()) return failure('frozen')
         remaining(r)
         const next = { request: r.request, binding: binding(origin, r), baseline: before.ids, url: prior?.url }
         journal.reserve(thread, prior?.request, next)
@@ -181,9 +185,21 @@ export function siteAdapter(endpoint: Endpoint, journal: Journal): Browser {
         await send.click({ timeout: remaining(r) })
         return await observe(page, r, receipt)
       } catch (err) {
-        const timeout = Date.now() >= r.deadline || (err instanceof Error && err.name === 'TimeoutError')
+        const timeout = timedOut(err, r)
         return failure(timeout ? 'deadline' : 'disconnected', receipt, !!receipt && !timeout)
-      } finally { active.delete(thread) }
+      } finally {
+        if (draft && !receipt) {
+          // Never reuse an abandoned draft. Preserve edits and navigated tabs.
+          pages.delete(thread)
+          const { page, url } = draft
+          const untouched = await page.locator(layout.input).evaluate((el, question) => {
+            const text = el instanceof HTMLTextAreaElement ? el.value : (el as HTMLElement).innerText
+            return text === question || text === ''
+          }, r.question, { timeout: 250 }).catch(() => false)
+          if (untouched && page.url() === url) await page.close().catch(() => {})
+        }
+        active.delete(thread)
+      }
     }
   }
 }

@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { Chorus, SQLiteStore } from '../../core/src/index.ts'
 import { sites, prompts, runFive } from '../src/acceptance.ts'
 import { openReplay } from '../src/replay.ts'
+import { siteAdapter } from '../src/adapter.ts'
+import { Journal, binding } from '../src/journal.ts'
+import { layouts } from '../src/layouts.ts'
 import { openRegistered, openTestProfile } from '../src/profile.ts'
 import { replaySite } from './replay-site.mjs'
 
@@ -57,13 +60,16 @@ test('dedicated profile rechecks account before click and reopens only the origi
   const open = check => openTestProfile(site, dir, server.origins[site], check)
   await assert.rejects(open(async () => false), /verification/)
   let checks = 0
-  connection = await open(async () => ++checks < 3)
-  assert.equal((await connection.browser.execute(request(site))).reason, 'needs-user')
+  connection = await open(async () => ++checks !== 3)
+  const pending = request(site)
+  assert.equal((await connection.browser.execute(pending)).reason, 'needs-user')
+  let gates = 0
+  const frozen = await connection.browser.execute(request(site, { thread: pending.thread }), () => ++gates === 1)
+  assert.equal(frozen.reason, 'frozen')
+  assert.equal(gates, 2)
   assert.equal(server.submissions.length, 0)
-  await connection.close()
   const signedIn = async page => await page.title() === 'Local ChatGPT'
-  connection = await open(signedIn)
-  const first = request(site)
+  const first = request(site, { thread: pending.thread })
   const one = await connection.browser.execute(first)
   assert.equal(one.collected, 'yes')
   await connection.close()
@@ -71,7 +77,28 @@ test('dedicated profile rechecks account before click and reopens only the origi
   assert.equal((await connection.browser.execute(first)).reason, 'duplicate')
   const two = await connection.browser.execute(request(site, { thread: first.thread }))
   assert.equal(two.answer.url, one.answer.url)
+  assert.equal((await connection.browser.execute(first)).reason, 'duplicate')
   assert.equal(server.submissions.length, 2)
+})
+
+test('body locator timeout during receipt verification is terminal, not a format retry', async t => {
+  const origin = 'http://127.0.0.1:1234'
+  const url = origin + '/c/example'
+  const r = request('ChatGPT', { operation: 'verify' })
+  const journal = new Journal(':memory:')
+  t.after(() => journal.close())
+  journal.reserve(r.thread, undefined, { request: r.request, binding: binding(origin, r), baseline: [], url })
+  const row = { locator: () => row, nth: () => row, async evaluate() {
+    throw Object.assign(Error('body disappeared'), { name: 'TimeoutError' })
+  } }
+  const page = { async goto() {}, locator: () => row, evaluate: async () => ({
+    url, ids: ['user','reply'], question: r.question, done: true, size: 4
+  }) }
+  const browser = siteAdapter({ origin, service: r.service, layout: layouts.ChatGPT, open: async () => page }, journal)
+  const result = await browser.execute(r)
+  assert.equal(result.received, 'yes')
+  assert.equal(result.reason, 'deadline')
+  assert.equal(result.recoverable, false)
 })
 
 test('three independent layouts × five questions with durable thread mapping and no driver', async t => {
@@ -164,6 +191,39 @@ test('same text, restarted Chrome, old IDs, duplicate replies and changed thread
   await restart()
   assert.ok((await sendAgain()).every(e => e.reason === 'unresolved-thread'))
   assert.equal(submissions.length, 9)
+})
+
+test('nine simultaneous threads keep identical questions separate across two restarts', async t => {
+  const { engine, store, restart, submissions } = await setup(t)
+  const sessions = Array.from({ length: 3 }, () => store.createSession())
+  const urls = new Map()
+  const messages = new Set()
+  for (let step = 0; step < 3; step++) {
+    if (step) await restart()
+    const jobs = sessions.flatMap(session => [0, 1].map(() =>
+      engine.query(session, '重复问题，给出两种方案。', sites, false)))
+    await Promise.all(jobs.map(job => job.archived))
+    for (const job of jobs) {
+      const { targets, replies, attempts } = store.read(job.id)
+      assert.equal(attempts.length, 3)
+      assert.equal(replies.length, 3)
+      for (const target of targets) {
+        const reply = replies.find(r => r.service === target.service)
+        assert.equal(reply.thread, target.thread)
+        assert.equal(reply.request, target.request)
+        assert.ok(!messages.has(reply.message))
+        messages.add(reply.message)
+        if (urls.has(target.thread)) assert.equal(reply.url, urls.get(target.thread))
+        else urls.set(target.thread, reply.url)
+        assert.ok(reply.body.includes(target.service))
+        assert.equal(reply.quality, 'complete')
+      }
+    }
+    assert.equal(submissions.length, (step + 1) * 18)
+  }
+  assert.equal(messages.size, 54)
+  assert.equal(urls.size, 9)
+  assert.equal(new Set(urls.values()).size, 9)
 })
 
 test('only re-collect an unreadable reply, no retransmission, fail closed on unhandled markup', async t => {

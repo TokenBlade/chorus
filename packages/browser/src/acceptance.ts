@@ -120,8 +120,12 @@ export async function runFive(grants: ApprovedSite[], store: SQLiteStore, limit:
     const round = store.read(job.id)
     // Do not escalate after a failed smoke test or an uncertain submission.
     // An isolated formatting failure need not prevent an independent new chat.
-    if (round.attempts.some(a => a.received !== 'yes' || ['wrong-thread','identity','needs-user'].includes(a.reason ?? '')) ||
-        (turns.length === 1 && round.replies.filter(r => r.quality === 'complete').length !== targets.length)) break
+    const unsafe = targets.some(service => {
+      const last = round.attempts.findLast(a => a.service === service)
+      return !last || last.received !== 'yes' || ['wrong-thread','identity','needs-user'].includes(last.reason ?? '')
+    })
+    if (unsafe || (turns.length === 1 &&
+        round.replies.filter(r => r.quality === 'complete').length !== targets.length)) break
   }
   return turns.map(id => store.read(id))
 }
