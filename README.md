@@ -1,5 +1,7 @@
 # Chorus V2
 
+**换机或新开 Codex 会话请先读[开发交接](docs/v2-handoff.zh.md)**。当前个人原型在 `codex/v2-m4-providers`（[PR #5](https://github.com/TokenBlade/chorus/pull/5)），预算与安装工作在独立的 [PR #6](https://github.com/TokenBlade/chorus/pull/6)。请从交接文档确认版本、登录、验证步骤及评审轮次。
+
 macOS、系统 Google Chrome、Node 24.20、npm 11 和 DSH 0.3.0-rc.4。开发基线为 codex/v2。
 V1 原文件封存在 frozen-v1，不属于工作区，复现旧版请使用 v1.0.0 标签。
 
@@ -15,6 +17,8 @@ V1 原文件封存在 frozen-v1，不属于工作区，复现旧版请使用 v1.
 参见[设计](docs/v2-design.zh.md)与[验收计划](docs/v2-implementation-plan.zh.md)。
 
 ## 个人原型（macOS）
+
+新 Mac 首次运行 `./scripts/v2-live-setup.command`，在专用 Chrome 登录本人要使用的站点，然后停止初始化用的 DSH 并正常退出该专用 Chrome。M4 只用记录模式时无需设置 DeepSeek 密钥。
 
 沿用最初登录过三站的 Chorus 专用 Chrome。已登录时不要重新运行初始化脚本，也不要清除配置。退出正占用这份配置的专用 Chrome 实例后，在仓库执行
 
